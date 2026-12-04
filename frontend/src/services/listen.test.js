@@ -1,8 +1,8 @@
 import { listenURL, listenService } from './listen';
 
-test('builds a Spotify search link without the "Artist - " prefix', () => {
+test('builds a Spotify album search without the "Artist - " prefix', () => {
   expect(listenURL('spotify', 'Pink Floyd', 'Pink Floyd - The Wall'))
-    .toBe('https://open.spotify.com/search/Pink%20Floyd%20The%20Wall');
+    .toBe('https://open.spotify.com/search/album%3AThe%20Wall%20artist%3APink%20Floyd');
 });
 
 test('falls back to Spotify for an unknown service', () => {

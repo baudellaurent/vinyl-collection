@@ -5,7 +5,8 @@ import { albumTitle } from './cloudStore';
  * open the service's app when it is installed.
  */
 export const LISTEN_SERVICES = [
-  { value: 'spotify', label: 'Spotify', url: (t) => `https://open.spotify.com/search/${encodeURIComponent(t)}` },
+  // Field filters so the album comes first, not the artist
+  { value: 'spotify', label: 'Spotify', url: (t, artist, title) => `https://open.spotify.com/search/${encodeURIComponent(spotifyTerm(artist, title) || t)}` },
   { value: 'appleMusic', label: 'Apple Music', url: (t) => `https://music.apple.com/search?term=${encodeURIComponent(t)}` },
   { value: 'deezer', label: 'Deezer', url: (t) => `https://www.deezer.com/search/${encodeURIComponent(t)}` },
   { value: 'youtubeMusic', label: 'YouTube Music', url: (t) => `https://music.youtube.com/search?q=${encodeURIComponent(t)}` },
@@ -14,12 +15,18 @@ export const LISTEN_SERVICES = [
   { value: 'qobuz', label: 'Qobuz', url: (t) => `https://play.qobuz.com/search?q=${encodeURIComponent(t)}` },
 ];
 
+function spotifyTerm(artist, title) {
+  if (!title) return '';
+  return artist ? `album:${title} artist:${artist}` : `album:${title}`;
+}
+
 export function listenService(value) {
   return LISTEN_SERVICES.find((s) => s.value === value) || LISTEN_SERVICES[0];
 }
 
 /** Search link for an album on the chosen service. */
 export function listenURL(value, artist, title) {
-  const term = [artist, albumTitle(title || '', artist || '')].filter(Boolean).join(' ');
-  return listenService(value).url(term);
+  const cleanTitle = albumTitle(title || '', artist || '');
+  const term = [artist, cleanTitle].filter(Boolean).join(' ');
+  return listenService(value).url(term, artist || '', cleanTitle);
 }

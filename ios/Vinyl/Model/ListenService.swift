@@ -24,7 +24,7 @@ enum ListenService: String, CaseIterable, Identifiable {
     func appURL(artist: String, title: String) -> URL? {
         switch self {
         case .spotify:
-            return URL(string: "spotify:search:" + Self.encoded(Self.term(artist, title), pathStyle: true))
+            return URL(string: "spotify:search:" + Self.encoded(Self.spotifyTerm(artist, title), pathStyle: true))
         default:
             return nil
         }
@@ -37,7 +37,9 @@ enum ListenService: String, CaseIterable, Identifiable {
         let query = Self.encoded(term, pathStyle: false)
         let string: String
         switch self {
-        case .spotify: string = "https://open.spotify.com/search/\(path)"
+        case .spotify:
+            // Field filters so the album itself comes first, not the artist
+            string = "https://open.spotify.com/search/\(Self.encoded(Self.spotifyTerm(artist, title), pathStyle: true))"
         case .appleMusic: string = "https://music.apple.com/search?term=\(query)"
         case .deezer: string = "https://www.deezer.com/search/\(path)"
         case .youtubeMusic: string = "https://music.youtube.com/search?q=\(query)"
@@ -46,6 +48,12 @@ enum ListenService: String, CaseIterable, Identifiable {
         case .qobuz: string = "https://play.qobuz.com/search?q=\(query)"
         }
         return URL(string: string)!
+    }
+
+    /// Spotify field filters: "album:The Wall artist:Pink Floyd".
+    private static func spotifyTerm(_ artist: String, _ title: String) -> String {
+        guard !title.isEmpty else { return term(artist, title) }
+        return artist.isEmpty ? "album:\(title)" : "album:\(title) artist:\(artist)"
     }
 
     private static func term(_ artist: String, _ title: String) -> String {
