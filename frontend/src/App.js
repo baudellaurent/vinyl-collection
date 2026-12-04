@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { setUpAuth } from './services/cloudkit';
 import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom';
 import { SettingsProvider } from './context/SettingsContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -45,6 +46,38 @@ function BottomNav() {
   );
 }
 
+/**
+ * iCloud accounts: the app opens immediately on the local copy of the
+ * collection, while we check in the background that the iCloud session is
+ * still valid. If it is not, ask to sign in again.
+ */
+function CloudSessionCheck() {
+  const { logout } = useAuth();
+  const [expired, setExpired] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setUpAuth()
+      .then((identity) => {
+        if (!cancelled && !identity) setExpired(true);
+      })
+      .catch(() => {
+        // Offline or CloudKit unreachable: keep working on the local copy
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!expired) return null;
+  return (
+    <div className="cloud-banner" role="alert">
+      <p style={{ marginBottom: 12 }}>Ta session iCloud a expiré.</p>
+      <button className="btn btn-primary" onClick={logout}>Se reconnecter avec Apple</button>
+    </div>
+  );
+}
+
 function AppContent() {
   const { isAuthenticated, auth } = useAuth();
 
@@ -70,6 +103,7 @@ function AppContent() {
             🧪 MODE TEST — Les données ne sont pas sauvegardées
           </div>
         )}
+        {auth?.mode === 'apple' && <CloudSessionCheck />}
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/scanner" element={<Scanner />} />

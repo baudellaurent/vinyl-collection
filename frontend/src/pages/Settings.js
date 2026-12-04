@@ -2,6 +2,8 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
+import LegacyImport from '../components/LegacyImport';
+import { getAuthConfig } from '../services/cloudkit';
 
 const COUNTRIES = [
   { value: '', label: '🌍 Tous les pays' },
@@ -45,6 +47,11 @@ function Settings() {
   const { settings, updateSetting } = useSettings();
   const { auth, logout } = useAuth();
   const navigate = useNavigate();
+  // The one-off import needs the old password access, until it is switched off
+  const [legacyAvailable, setLegacyAvailable] = React.useState(false);
+  React.useEffect(() => {
+    getAuthConfig().then((cfg) => setLegacyAvailable(Boolean(cfg.legacyPassword))).catch(() => {});
+  }, []);
 
   return (
     <main className="page">
@@ -52,6 +59,19 @@ function Settings() {
         <h1 className="page-title">⚙️ Paramètres</h1>
         <p className="page-subtitle">Personnalisez votre expérience de recherche</p>
       </header>
+
+      <SettingRow
+        label="Compte"
+        description={
+          auth?.mode === 'apple'
+            ? 'Connecté avec ton compte Apple. Ta collection est stockée dans ton iCloud et synchronisée avec l’app.'
+            : auth?.mode === 'test'
+              ? 'Mode découverte : rien n’est enregistré.'
+              : 'Ancien accès par mot de passe (collection sur le serveur).'
+        }
+      >
+        {auth?.mode === 'apple' && legacyAvailable && <LegacyImport />}
+      </SettingRow>
 
       <SettingRow
         label="Affichage de la collection"
@@ -171,7 +191,7 @@ function Settings() {
           color: 'var(--text-muted)',
         }}
       >
-        🔓 Se déconnecter {auth?.mode === 'test' ? '(mode test)' : ''}
+        🔓 Se déconnecter {auth?.mode === 'test' ? '(mode test)' : auth?.mode === 'apple' ? 'd’Apple' : ''}
       </button>
     </main>
   );

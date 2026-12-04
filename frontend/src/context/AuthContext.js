@@ -1,4 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState } from 'react';
+import { clearCloudSession } from '../services/cloudkit';
+import { resetCloudStore } from '../services/cloudStore';
 
 const AUTH_KEY = 'vinyl_auth';
 const AuthContext = createContext(null);
@@ -64,6 +66,9 @@ export function AuthProvider({ children }) {
 
   const logout = () => {
     localStorage.removeItem(AUTH_KEY);
+    // iCloud accounts: forget the iCloud session and the local copy of the collection
+    clearCloudSession();
+    resetCloudStore();
     setAuth(null);
   };
 

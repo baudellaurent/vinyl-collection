@@ -5,6 +5,7 @@ const axios = require('axios');
 const { query } = require('../db');
 
 router.use(auth);
+router.use(auth.requirePersonal);
 
 const TOKEN = process.env.DISCOGS_TOKEN;
 

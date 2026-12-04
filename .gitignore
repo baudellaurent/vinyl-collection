@@ -25,3 +25,8 @@ logs/
 
 # SSL certs (managed on server)
 nginx/certs/
+
+# Xcode
+ios/**/xcuserdata/
+ios/build/
+DerivedData/

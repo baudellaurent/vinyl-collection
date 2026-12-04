@@ -856,3 +856,132 @@ img {
   margin-bottom: 4px;
   line-height: 1.4;
 }
+
+/* ===== Login (Sign in with Apple) ===== */
+.login-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(233, 69, 96, 0.18), transparent 60%),
+    var(--bg-primary);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 32px 24px 20px;
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+
+.login-hero {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.login-record {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, var(--accent) 0 14%, #111 15% 17%, transparent 18%),
+    repeating-radial-gradient(circle, #1b1b1b 0 2px, #262626 2px 4px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  animation: login-spin 6s linear infinite;
+}
+
+@keyframes login-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-record { animation: none; }
+}
+
+.login-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.login-tagline {
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+  margin: 6px 0 24px;
+}
+
+.login-apple {
+  margin-bottom: 16px;
+}
+
+.login-apple-button {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.login-hint {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  margin-top: 8px;
+}
+
+.login-link {
+  margin-top: 20px;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  text-decoration: underline;
+}
+
+.login-legacy {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  text-align: left;
+}
+
+.login-footer {
+  margin-top: 24px;
+  font-size: 0.6rem;
+  color: var(--text-muted);
+  letter-spacing: 0.3px;
+}
+
+/* ===== iCloud ===== */
+.cloud-banner {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin: 16px;
+  text-align: center;
+}
+
+.cloud-status {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-left: 8px;
+}
+
+.import-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-secondary);
+  overflow: hidden;
+  margin-top: 10px;
+}
+
+.import-progress > div {
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--transition);
+}

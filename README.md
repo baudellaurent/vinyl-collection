@@ -187,9 +187,57 @@ crontab -e
 
 ---
 
+## Sign in with Apple & iCloud (migration in progress)
+
+Each Apple account keeps its own collection in its **iCloud private database** (CloudKit).
+The server stores no collection for these accounts: it verifies identity, proxies Discogs
+and computes recommendations from the collection the client sends.
+
+| Variable | Description |
+|---|---|
+| `APPLE_CLIENT_IDS` | Accepted audiences for Apple identity tokens (app bundle id, Services ID), comma-separated |
+| `CLOUDKIT_CONTAINER` | CloudKit container id, e.g. `iCloud.com.clhv.vinyl` |
+| `CLOUDKIT_ENVIRONMENT` | `development` or `production` |
+| `CLOUDKIT_API_TOKEN` | API token from CloudKit Console, with the site's domain allowed |
+| `LEGACY_LOGIN_ENABLED` | `true` by default. Set to `false` once your collection is imported into iCloud: the old password login, `?autologin=`, the `x-api-key` header and existing personal sessions are then refused, and the import button disappears. |
+
+Until these are set, `/api/auth/apple` and `/api/auth/cloudkit` answer `503` and everything
+else works as before. The legacy password login and `?autologin=` stay active during the migration.
+
+The Postgres → iCloud import is a **one-time** step for the original collection. After it,
+the Postgres table is no longer read or written by Apple accounts; every other user only ever
+uses their own iCloud.
+
+### Setting up CloudKit (once)
+
+1. In the Apple Developer portal, create the iCloud container (e.g. `iCloud.com.clhv.vinyl`).
+2. In **CloudKit Console → API Access → API Tokens**, create a token. Allow your site's
+   domain and set the sign-in callback to **postMessage**. Put it in `CLOUDKIT_API_TOKEN`.
+   The token is public by design (sent to the browser by `/api/auth/config`); Apple only
+   accepts it from the allowed domains.
+3. Deploy, then sign in once on the website. In the `development` environment CloudKit
+   creates the `Vinyl` record type on the first save.
+4. Before switching `CLOUDKIT_ENVIRONMENT` to `production`, deploy the schema to production
+   in CloudKit Console.
+
+Schema shared by the website and the app: private database, custom zone `Collection`,
+record type `Vinyl` (plus `Wish` for the app's wishlist, ignored by the website), record name `discogs-<id>` (or `vinyl-<uuid>` / `legacy-<id>`), fields
+`title artist year genre coverURL barcode discogsID masterID musicbrainzID discogsRating
+discogsRatingCount notes addedAt legacyID`.
+
+**Importing the existing collection:** sign in with Apple on the website, open **Réglages →
+Compte → Importer ma collection existante**, and enter the old username and password.
+Vinyls already in iCloud are skipped, so it can be run again safely.
+
+Session modes: `personal` (legacy, Postgres), `test` (in memory, 2h), `apple` (iCloud).
+Routes that touch the Postgres collection answer `409 { storage: "icloud" }` to `apple` sessions;
+search and discography return `inCollection: null` so the client checks ownership locally.
+
+---
+
 ## API Endpoints
 
-All endpoints require the `x-api-key` header.
+All endpoints except health and `/api/auth/*` require `Authorization: Bearer <token>` (or the legacy `x-api-key` header).
 
 | Method | Path | Description |
 |---|---|---|
@@ -201,6 +249,12 @@ All endpoints require the `x-api-key` header.
 | `GET` | `/api/search/barcode/:barcode` | Search by barcode |
 | `GET` | `/api/search/query?artist=&album=` | Search by text |
 | `GET` | `/api/discography/:artistName` | Artist discography ranked |
+| `GET` | `/api/auth/config` | Sign-in methods offered (no auth) |
+| `POST` | `/api/auth/apple` | `{ identityToken }` from Sign in with Apple → session |
+| `POST` | `/api/auth/cloudkit` | `{ ckWebAuthToken }` from CloudKit JS → session |
+| `GET` | `/api/search/master/:releaseId` | Discogs master id of a release (iCloud clients) |
+| `POST` | `/api/recommendations` | `{ vinyls: [...] }` → recommendations (iCloud accounts) |
+| `GET` | `/api/collection/export` | Legacy collection export for the iCloud import (personal only) |
 
 ---
 

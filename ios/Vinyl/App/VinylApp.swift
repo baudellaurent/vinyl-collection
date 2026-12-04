@@ -1,0 +1,101 @@
+import SwiftUI
+import WidgetKit
+
+@main
+struct VinylApp: App {
+    @State private var auth = AuthManager()
+    @State private var store = CollectionStore()
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(auth)
+                .environment(store)
+        }
+    }
+}
+
+struct RootView: View {
+    @Environment(AuthManager.self) private var auth
+    @Environment(CollectionStore.self) private var store
+
+    var body: some View {
+        Group {
+            if let mode = auth.mode {
+                MainTabView()
+                    .task(id: mode) {
+                        store.onPersist = WidgetBridge.publish
+                        store.activate(scope: mode)
+                        WidgetBridge.publish(store.vinyls)
+                        await auth.verifyAppleCredential()
+                    }
+            } else {
+                LoginView()
+            }
+        }
+        .onChange(of: auth.mode) { _, newMode in
+            if newMode == nil {
+                store.deactivate()
+                WidgetBridge.clear()
+            }
+        }
+    }
+}
+
+enum AppTab: Hashable {
+    case collection, scanner, search, forYou, settings
+}
+
+struct MainTabView: View {
+    @State private var tab: AppTab = .collection
+
+    var body: some View {
+        TabView(selection: $tab) {
+            CollectionView(selectedTab: $tab)
+                .tabItem { Label("Collection", systemImage: "square.grid.2x2") }
+                .tag(AppTab.collection)
+
+            ScannerView()
+                .tabItem { Label("Scanner", systemImage: "barcode.viewfinder") }
+                .tag(AppTab.scanner)
+
+            SearchView()
+                .tabItem { Label("Recherche", systemImage: "magnifyingglass") }
+                .tag(AppTab.search)
+
+            RecommendationsView()
+                .tabItem { Label("Pour toi", systemImage: "sparkles") }
+                .tag(AppTab.forYou)
+
+            SettingsView()
+                .tabItem { Label("Réglages", systemImage: "gearshape") }
+                .tag(AppTab.settings)
+        }
+    }
+}
+
+extension View {
+    /// Destinations reachable from any tab: album detail and artist discography.
+    func libraryDestinations() -> some View {
+        navigationDestination(for: Release.self) { AlbumDetailView(release: $0) }
+            .navigationDestination(for: Vinyl.self) { AlbumDetailView(release: Release(vinyl: $0), barcode: $0.barcode) }
+            .navigationDestination(for: ArtistRoute.self) { DiscographyView(artist: $0.name) }
+    }
+}
+
+/// Keeps the "Album du jour" widget in step with the collection.
+enum WidgetBridge {
+    static func publish(_ vinyls: [Vinyl]) {
+        let albums = vinyls.prefix(1000).map {
+            WidgetSnapshot.Album(id: $0.id, title: $0.title, artist: $0.artist,
+                                 year: $0.year, coverURL: $0.coverURL)
+        }
+        WidgetSnapshot(total: vinyls.count, albums: Array(albums)).write()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    static func clear() {
+        WidgetSnapshot.clear()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+}
