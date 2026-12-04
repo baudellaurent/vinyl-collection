@@ -76,11 +76,27 @@ const FIELD_MAP = [
   ['legacy_id', 'legacyID', 'int'],
 ];
 
+/**
+ * Discogs titles read "Artist - Title"; the artist has its own field, so keep
+ * only the album name (as the iOS app does).
+ */
+export function albumTitle(title, artist) {
+  const t = String(title || '').trim();
+  const prefix = `${String(artist || '').trim()} - `;
+  return prefix.length > 3 && t.toLowerCase().startsWith(prefix.toLowerCase()) && t.length > prefix.length
+    ? t.slice(prefix.length).trim()
+    : t;
+}
+
 function toFields(vinyl) {
   const fields = {};
   for (const [key, field, kind] of FIELD_MAP) {
     const v = vinyl[key];
     if (v === undefined || v === null || v === '') continue;
+    if (key === 'title') {
+      fields.title = { value: albumTitle(v, vinyl.artist), type: 'STRING' };
+      continue;
+    }
     // Explicit types: CloudKit fixes a field's type on first save, and the
     // iOS app writes the same fields (a rating of 4 must stay a DOUBLE).
     if (kind === 'string') fields[field] = { value: String(v), type: 'STRING' };

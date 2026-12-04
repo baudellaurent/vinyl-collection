@@ -174,6 +174,15 @@ test('import reports iCloud failures instead of counting them as skipped', async
   }
 });
 
+test('album titles drop the Discogs "Artist - " prefix', async () => {
+  expect(store.albumTitle('Cock Robin - Cock Robin', 'Cock Robin')).toBe('Cock Robin');
+  expect(store.albumTitle('pink floyd - Animals', 'Pink Floyd')).toBe('Animals');
+  expect(store.albumTitle('Animals', 'Pink Floyd')).toBe('Animals');
+  expect(store.albumTitle('Pink Floyd - ', 'Pink Floyd')).toBe('Pink Floyd -');
+  await store.addVinyl({ discogs_id: '77', title: 'Cat Stevens - Teaser And The Firecat', artist: 'Cat Stevens' });
+  expect(store.findByDiscogsId('77').title).toBe('Teaser And The Firecat');
+});
+
 test('logout clears the local copy', async () => {
   await store.addVinyl(pink);
   store.resetCloudStore();
