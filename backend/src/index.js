@@ -13,13 +13,19 @@ const recommendationsRoutes = require('./routes/recommendations');
 const app = express();
 const PORT = process.env.PORT || 3001;
 
+// The API only listens on 127.0.0.1 behind nginx: trust its X-Forwarded-For so
+// rate limits apply per client, not to the proxy as a whole.
+app.set('trust proxy', 1);
+
 // Middleware
 app.use(cors({
   origin: process.env.CORS_ORIGIN || '*',
   methods: ['GET', 'POST', 'DELETE', 'PUT'],
   allowedHeaders: ['Content-Type', 'x-api-key', 'Authorization'],
 }));
-app.use(express.json());
+// 1 MB: room for POST /api/recommendations with a few thousand vinyls
+// (nginx's default client_max_body_size is also 1 MB)
+app.use(express.json({ limit: '1mb' }));
 
 // Global rate limiter
 const limiter = rateLimit({

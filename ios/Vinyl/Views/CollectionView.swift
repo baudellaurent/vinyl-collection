@@ -1,0 +1,204 @@
+import SwiftUI
+
+struct CollectionView: View {
+    enum Sort: String, CaseIterable, Identifiable {
+        case artist, recent, year
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .artist: return "Artiste"
+            case .recent: return "Ajout récent"
+            case .year: return "Année"
+            }
+        }
+    }
+
+    enum Layout: String {
+        case grid, list
+    }
+
+    @Environment(CollectionStore.self) private var store
+    @Binding var selectedTab: AppTab
+    @State private var query = ""
+    @State private var genre: String?
+    @State private var showSyncInfo = false
+    @AppStorage("collectionSort") private var sort: Sort = .artist
+    @AppStorage("collectionLayout") private var layout: Layout = .grid
+
+    private var filtered: [Vinyl] {
+        let term = query.trimmingCharacters(in: .whitespaces)
+        return store.vinyls.filter { v in
+            (genre == nil || v.genre == genre)
+                && (term.isEmpty || v.artist.localizedCaseInsensitiveContains(term) || v.title.localizedCaseInsensitiveContains(term))
+        }
+    }
+
+    private var sections: [(title: String, items: [Vinyl])] {
+        switch sort {
+        case .artist:
+            let groups = Dictionary(grouping: filtered, by: \.artistInitial)
+            return groups.keys.sorted { a, b in a == "#" ? false : b == "#" ? true : a < b }
+                .map { ($0, groups[$0]!) }
+        case .recent:
+            let sorted = filtered.sorted { $0.addedAt > $1.addedAt }
+            var result: [(String, [Vinyl])] = []
+            for v in sorted {
+                let title = v.addedAt.formatted(.dateTime.month(.wide).year()).capitalized
+                if result.last?.0 == title { result[result.count - 1].1.append(v) } else { result.append((title, [v])) }
+            }
+            return result
+        case .year:
+            let groups = Dictionary(grouping: filtered) { v in v.year.map { "Années \($0 / 10 * 10)" } ?? "Année inconnue" }
+            return groups.keys.sorted { a, b in a == "Année inconnue" ? false : b == "Année inconnue" ? true : a < b }
+                .map { key in (key, groups[key]!.sorted { ($0.year ?? 0, $0.artist) < ($1.year ?? 0, $1.artist) }) }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            content
+                .navigationTitle("Ma collection")
+                .searchable(text: $query, prompt: "Artiste ou titre")
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { showSyncInfo = true } label: { SyncBadge(status: store.syncStatus) }
+                    }
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        NavigationLink {
+                            WishlistView()
+                        } label: {
+                            Image(systemName: store.wishes.isEmpty ? "heart" : "heart.fill")
+                                .accessibilityLabel("Mes envies")
+                        }
+                        NavigationLink {
+                            StatsView()
+                        } label: {
+                            Image(systemName: "chart.bar.xaxis")
+                                .accessibilityLabel("Statistiques")
+                        }
+                        optionsMenu
+                    }
+                }
+                .refreshable { await store.syncNow() }
+                .alert(store.syncStatus.label, isPresented: $showSyncInfo) {
+                    Button("Synchroniser maintenant") { Task { await store.syncNow() } }
+                    Button("OK", role: .cancel) {}
+                }
+                .libraryDestinations()
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if !store.isLoaded {
+            ProgressView()
+        } else if store.vinyls.isEmpty {
+            ContentUnavailableView {
+                Label("Ta collection est vide", systemImage: "opticaldisc")
+            } description: {
+                Text("Scanne le code-barres d’un vinyle ou cherche-le par son nom.")
+            } actions: {
+                Button("Scanner un vinyle") { selectedTab = .scanner }
+                    .buttonStyle(.borderedProminent)
+                Button("Rechercher") { selectedTab = .search }
+            }
+        } else if filtered.isEmpty {
+            ContentUnavailableView.search(text: query)
+        } else {
+            ScrollView {
+                Text("\(filtered.count) vinyle\(filtered.count > 1 ? "s" : "")" + (genre.map { " · \($0)" } ?? ""))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                LazyVStack(alignment: .leading, spacing: 12, pinnedViews: .sectionHeaders) {
+                    ForEach(sections, id: \.title) { section in
+                        Section {
+                            if layout == .grid {
+                                grid(section.items)
+                            } else {
+                                list(section.items)
+                            }
+                        } header: {
+                            Text(section.title)
+                                .font(.headline)
+                                .padding(.horizontal)
+                                .padding(.vertical, 6)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(.bar)
+                        }
+                    }
+                }
+                .padding(.bottom)
+            }
+        }
+    }
+
+    private func grid(_ items: [Vinyl]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 18) {
+            ForEach(items) { vinyl in
+                NavigationLink(value: vinyl) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        AlbumCover(url: vinyl.coverURL)
+                            .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+                        Text(vinyl.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text([vinyl.artist, vinyl.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu { contextActions(vinyl) }
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    private func list(_ items: [Vinyl]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(items) { vinyl in
+                NavigationLink(value: vinyl) {
+                    ReleaseRow(release: Release(vinyl: vinyl), owned: false)
+                        .padding(.horizontal)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu { contextActions(vinyl) }
+                Divider().padding(.leading, 84)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func contextActions(_ vinyl: Vinyl) -> some View {
+        NavigationLink(value: ArtistRoute(name: vinyl.artist)) {
+            Label("Discographie de \(vinyl.artist)", systemImage: "music.mic")
+        }
+        Button(role: .destructive) { store.remove(vinyl) } label: {
+            Label("Retirer de la collection", systemImage: "trash")
+        }
+    }
+
+    private var optionsMenu: some View {
+        Menu {
+            Picker("Trier par", selection: $sort) {
+                ForEach(Sort.allCases) { Text($0.label).tag($0) }
+            }
+            Picker("Affichage", selection: $layout) {
+                Label("Pochettes", systemImage: "square.grid.2x2").tag(Layout.grid)
+                Label("Liste", systemImage: "list.bullet").tag(Layout.list)
+            }
+            if !store.genres.isEmpty {
+                Picker("Genre", selection: $genre) {
+                    Text("Tous les genres").tag(String?.none)
+                    ForEach(store.genres, id: \.self) { Text($0).tag(String?.some($0)) }
+                }
+            }
+        } label: {
+            Image(systemName: genre == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                .accessibilityLabel("Trier et filtrer")
+        }
+    }
+}

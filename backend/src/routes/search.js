@@ -17,12 +17,24 @@ router.get('/barcode/:barcode', async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid barcode format' });
     }
 
-    const collectionCheck = await query(
-      'SELECT * FROM vinyls WHERE barcode = $1 LIMIT 1',
-      [barcode]
-    );
-    const inCollection = collectionCheck.rows.length > 0;
-    const existingVinyl = inCollection ? collectionCheck.rows[0] : null;
+    // Apple accounts: the collection is in iCloud, the client checks ownership.
+    // Test mode: in-memory collection. Legacy personal: Postgres.
+    const serverCollection = req.authMode === 'personal';
+    let inCollection = req.authMode === 'apple' ? null : false;
+    let existingVinyl = null;
+
+    if (serverCollection) {
+      const collectionCheck = await query(
+        'SELECT * FROM vinyls WHERE barcode = $1 LIMIT 1',
+        [barcode]
+      );
+      inCollection = collectionCheck.rows.length > 0;
+      existingVinyl = inCollection ? collectionCheck.rows[0] : null;
+    } else if (req.authMode === 'test') {
+      existingVinyl = require('../services/testStore').getVinyls(req.authToken)
+        .find((v) => v.barcode === barcode) || null;
+      inCollection = Boolean(existingVinyl);
+    }
 
     let album = null;
     let found = false;
@@ -33,7 +45,7 @@ router.get('/barcode/:barcode', async (req, res, next) => {
         found = true;
         album = results[0];
 
-        if (!inCollection && album.id) {
+        if (serverCollection && !inCollection && album.id) {
           const discogsCheck = await query(
             'SELECT * FROM vinyls WHERE discogs_id = $1 LIMIT 1',
             [album.id]
@@ -97,7 +109,14 @@ router.get('/query', async (req, res, next) => {
     const discogsIds = results.map((r) => r.id).filter(Boolean);
     let inCollectionIds = new Set();
 
-    if (req.authMode === 'test') {
+    if (req.authMode === 'apple') {
+      // Ownership is resolved client-side from the iCloud collection
+      return res.json({
+        results: results.map((r) => ({ ...r, inCollection: null })),
+        page: pageNum,
+        hasMore: results.length === 8,
+      });
+    } else if (req.authMode === 'test') {
       inCollectionIds = require('../services/testStore').getDiscogsIds(req.authToken);
     } else if (discogsIds.length > 0) {
       const placeholders = discogsIds.map((_, i) => '$' + (i + 1)).join(', ');
@@ -114,6 +133,25 @@ router.get('/query', async (req, res, next) => {
     }));
 
     res.json({ results: enriched, page: pageNum, hasMore: results.length === 8 });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/search/master/:releaseId
+ * Master id of a Discogs release. iCloud clients call it after adding a vinyl,
+ * as the server does itself for the legacy collection.
+ */
+router.get('/master/:releaseId', async (req, res, next) => {
+  try {
+    const { releaseId } = req.params;
+    if (!/^\d{1,12}$/.test(releaseId)) {
+      return res.status(400).json({ error: 'Invalid release id' });
+    }
+    const release = await discogs.getRelease(releaseId);
+    // No master (single/EP): the release id stands in for it, as in Postgres
+    res.json({ release_id: releaseId, master_id: release.master_id || releaseId });
   } catch (err) {
     next(err);
   }

@@ -6,6 +6,8 @@ const { query } = require('../db');
 const testStore = require('../services/testStore');
 
 router.use(auth);
+// Apple accounts keep their collection in iCloud: never expose the Postgres one.
+router.use(auth.rejectAppleAccounts);
 
 /**
  * Fetch master_id from Discogs for a given release ID (async, non-blocking).
@@ -209,10 +211,50 @@ router.delete('/:id', async (req, res, next) => {
 });
 
 /**
+ * GET /api/collection/export
+ * One-shot export of the legacy Postgres collection, used to import it into
+ * the user's iCloud. Legacy personal account only.
+ */
+router.get('/export', auth.requirePersonal, async (req, res, next) => {
+  try {
+    const result = await query('SELECT * FROM vinyls ORDER BY added_at ASC, id ASC');
+    const vinyls = result.rows.map((v) => ({
+      legacy_id: v.id,
+      barcode: v.barcode,
+      discogs_id: v.discogs_id,
+      master_id: v.master_id,
+      musicbrainz_id: v.musicbrainz_id,
+      title: v.title,
+      artist: v.artist,
+      year: v.year,
+      genre: v.genre,
+      cover_url: v.cover_url,
+      discogs_rating: v.discogs_rating === null ? null : Number(v.discogs_rating),
+      discogs_rating_count: v.discogs_rating_count,
+      notes: v.notes,
+      added_at: v.added_at ? new Date(v.added_at).toISOString() : null,
+    }));
+    res.json({
+      format: 'vinyl-collection-export',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      total: vinyls.length,
+      vinyls,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * GET /api/collection/check/:barcode
  * Quick check: is this barcode already in the collection?
  */
 router.get('/check/:barcode', async (req, res, next) => {
+  if (req.authMode === 'test') {
+    const vinyl = testStore.getVinyls(req.authToken).find((v) => v.barcode === req.params.barcode) || null;
+    return res.json({ inCollection: Boolean(vinyl), vinyl, testMode: true });
+  }
   try {
     const { barcode } = req.params;
 

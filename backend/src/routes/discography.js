@@ -37,7 +37,9 @@ router.get('/:artistName', async (req, res, next) => {
     let collectionDiscogsIds = new Set();
     let collectionMasterIds = new Set();
 
-    if (req.authMode === 'test') {
+    if (req.authMode === 'apple') {
+      // Ownership is resolved client-side from the iCloud collection
+    } else if (req.authMode === 'test') {
       collectionDiscogsIds = require('../services/testStore').getDiscogsIds(req.authToken);
       collectionMasterIds = require('../services/testStore').getMasterIds(req.authToken);
     } else {
@@ -58,7 +60,9 @@ router.get('/:artistName', async (req, res, next) => {
       rating: release.rating,
       rating_count: release.rating_count,
       want: release.want,
-      inCollection: collectionDiscogsIds.has(release.id) || collectionMasterIds.has(release.id),
+      inCollection: req.authMode === 'apple'
+        ? null
+        : collectionDiscogsIds.has(release.id) || collectionMasterIds.has(release.id),
     }));
 
     res.json({

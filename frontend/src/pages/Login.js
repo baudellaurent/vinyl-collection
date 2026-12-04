@@ -1,19 +1,85 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
+import {
+  getAuthConfig,
+  setUpAuth,
+  whenUserSignsIn,
+  getWebAuthToken,
+  SIGN_IN_BUTTON_ID,
+  clearCloudSession,
+} from '../services/cloudkit';
 import { VERSION, BUILD_DATE } from '../components/Footer';
 
 function Login() {
   const { login } = useAuth();
+  const [config, setConfig] = useState(null);
+  const [appleState, setAppleState] = useState('idle'); // idle | loading | ready | verifying | error
+  const [showLegacy, setShowLegacy] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+  const cancelled = useRef(false);
 
-  const handleEnter = async (e) => {
+  useEffect(() => {
+    cancelled.current = false;
+
+    async function finishApple() {
+      setAppleState('verifying');
+      const { data } = await api.post('/auth/cloudkit', { ckWebAuthToken: getWebAuthToken() });
+      if (!cancelled.current) login(data.token, data.mode, data.expiresIn);
+    }
+
+    async function startApple() {
+      setAppleState('loading');
+      try {
+        // Renders Apple's button into #apple-sign-in-button when signed out
+        let identity;
+        try {
+          identity = await setUpAuth();
+        } catch (err) {
+          // A saved iCloud session Apple no longer accepts: forget it and
+          // show the sign-in button again.
+          clearCloudSession();
+          identity = await setUpAuth();
+        }
+        if (cancelled.current) return;
+        if (identity) return finishApple();
+        setAppleState('ready');
+        await whenUserSignsIn();
+        if (!cancelled.current) await finishApple();
+      } catch (err) {
+        if (cancelled.current) return;
+        setAppleState('error');
+        clearCloudSession();
+        // CloudKit errors carry a code and Apple's reason: show both
+        const detail = [err.ckErrorCode, err.reason].filter(Boolean).join(' – ');
+        setError(detail || err.message || 'Connexion Apple impossible.');
+      }
+    }
+
+    getAuthConfig()
+      .then((cfg) => {
+        if (cancelled.current) return;
+        setConfig(cfg);
+        if (cfg.cloudkit) startApple();
+        else if (cfg.legacyPassword) setShowLegacy(true); // iCloud not configured yet: keep the old access
+      })
+      .catch(() => {
+        if (!cancelled.current) setShowLegacy(true);
+      });
+
+    return () => {
+      cancelled.current = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleLegacy = async (e) => {
     e.preventDefault();
     if (!username || !password) {
-      setError('Veuillez entrer votre identifiant et mot de passe.');
+      setError('Entre ton identifiant et ton mot de passe.');
       return;
     }
     setIsLoading(true);
@@ -22,7 +88,7 @@ function Login() {
       const { data } = await api.post('/auth/login', { username, password });
       login(data.token, data.mode, data.expiresIn);
     } catch (err) {
-      setError(err.response?.data?.error || 'Identifiants incorrects.');
+      setError(err.status === 401 ? 'Identifiants incorrects.' : err.message);
     } finally {
       setIsLoading(false);
     }
@@ -34,127 +100,102 @@ function Login() {
     try {
       const { data } = await api.post('/auth/test');
       login(data.token, data.mode, data.expiresIn);
-    } catch (err) {
-      setError('Erreur lors de la connexion en mode test.');
+    } catch {
+      setError('Le mode découverte est indisponible pour le moment.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleCancel = () => {
-    window.location.href = 'about:blank';
-  };
+  const cloudAvailable = Boolean(config?.cloudkit);
 
   return (
-    <div style={{
-      minHeight: '100vh',
-      background: 'var(--bg-primary)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: 24,
-    }}>
-      <div style={{
-        background: 'var(--bg-secondary)',
-        borderRadius: 'var(--radius)',
-        padding: 32,
-        width: '100%',
-        maxWidth: 360,
-        boxShadow: 'var(--shadow)',
-      }}>
-        {/* Logo */}
-        <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <div style={{ fontSize: '4rem', marginBottom: 8 }}>🎵</div>
-          <h1 style={{ fontSize: '1.4rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-            Ma Collection Vinyl
-          </h1>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: 4 }}>
-            CLHV-Solutions
-          </p>
+    <div className="login-screen">
+      <div className="login-card">
+        <div className="login-hero" aria-hidden="true">
+          <div className="login-record" />
         </div>
+        <h1 className="login-title">Ma Collection Vinyl</h1>
+        <p className="login-tagline">
+          Scanne, range et redécouvre tes vinyles.
+        </p>
 
-        <form onSubmit={handleEnter} noValidate>
-          <div className="form-group">
-            <label className="form-label" htmlFor="username">Identifiant</label>
-            <input
-              id="username"
-              type="text"
-              className="form-input"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Votre identifiant"
-              autoComplete="username"
-              autoCapitalize="none"
-            />
+        {cloudAvailable && (
+          <section className="login-apple" aria-live="polite">
+            {/* CloudKit JS draws Apple's official button in this element */}
+            <div id={SIGN_IN_BUTTON_ID} className="login-apple-button" />
+            {appleState === 'loading' && <p className="login-hint">Connexion à iCloud…</p>}
+            {appleState === 'verifying' && <p className="login-hint">Ouverture de ta collection…</p>}
+            {appleState === 'ready' && (
+              <p className="login-hint">
+                Ta collection est rangée dans ton iCloud et suit ton compte Apple,
+                sur le web comme sur iPhone.
+              </p>
+            )}
+          </section>
+        )}
+
+        {error && (
+          <div className="error-message" role="alert" style={{ marginBottom: 16 }}>
+            {error}
           </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="password">Mot de passe</label>
-            <input
-              id="password"
-              type="password"
-              className="form-input"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Votre mot de passe"
-              autoComplete="current-password"
-            />
-          </div>
-
-          {error && (
-            <div className="error-message" role="alert" style={{ marginBottom: 16 }}>
-              {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            className="btn btn-primary btn-full"
-            disabled={isLoading}
-            style={{ marginBottom: 10 }}
-          >
-            {isLoading ? 'Connexion...' : '→ Entrer'}
-          </button>
-        </form>
+        )}
 
         <button
           className="btn btn-secondary btn-full"
           onClick={handleTest}
           disabled={isLoading}
-          style={{ marginBottom: 10 }}
         >
-          🧪 Mode Test
+          Essayer sans compte
         </button>
-
-        <button
-          className="btn btn-full"
-          onClick={handleCancel}
-          style={{
-            background: 'transparent',
-            border: '1px solid var(--border)',
-            color: 'var(--text-muted)',
-          }}
-        >
-          ✕ Annuler
-        </button>
-
-        <p style={{
-          textAlign: 'center',
-          fontSize: '0.65rem',
-          color: 'var(--text-muted)',
-          marginTop: 24,
-        }}>
-          La session personnelle est valide 1 an.<br/>
-          Le mode test est valide 2h et ne sauvegarde rien.
+        <p className="login-hint" style={{ marginTop: 6 }}>
+          Mode découverte : 2 h, rien n’est enregistré.
         </p>
 
-        <p style={{
-          textAlign: 'center',
-          fontSize: '0.58rem',
-          color: 'var(--text-muted)',
-          marginTop: 16,
-          letterSpacing: '0.3px',
-        }}>
-          CLHV-Solutions · All rights reserved · {BUILD_DATE} · v{VERSION}
+        {cloudAvailable && !showLegacy && config?.legacyPassword && (
+          <button type="button" className="login-link" onClick={() => setShowLegacy(true)}>
+            Ancien accès par mot de passe
+          </button>
+        )}
+
+        {showLegacy && (
+          <form onSubmit={handleLegacy} noValidate className="login-legacy">
+            {cloudAvailable && (
+              <p className="login-hint" style={{ marginBottom: 12 }}>
+                Accès historique, conservé le temps de la migration vers iCloud.
+              </p>
+            )}
+            <div className="form-group">
+              <label className="form-label" htmlFor="username">Identifiant</label>
+              <input
+                id="username"
+                type="text"
+                className="form-input"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                autoCapitalize="none"
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="password">Mot de passe</label>
+              <input
+                id="password"
+                type="password"
+                className="form-input"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+            </div>
+            <button type="submit" className="btn btn-primary btn-full" disabled={isLoading}>
+              {isLoading ? 'Connexion…' : 'Entrer'}
+            </button>
+          </form>
+        )}
+
+        <p className="login-footer">
+          CLHV-Solutions · {BUILD_DATE} · v{VERSION}
         </p>
       </div>
     </div>
