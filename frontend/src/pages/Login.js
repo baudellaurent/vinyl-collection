@@ -7,6 +7,7 @@ import {
   whenUserSignsIn,
   getWebAuthToken,
   SIGN_IN_BUTTON_ID,
+  clearCloudSession,
 } from '../services/cloudkit';
 import { VERSION, BUILD_DATE } from '../components/Footer';
 
@@ -34,7 +35,15 @@ function Login() {
       setAppleState('loading');
       try {
         // Renders Apple's button into #apple-sign-in-button when signed out
-        const identity = await setUpAuth();
+        let identity;
+        try {
+          identity = await setUpAuth();
+        } catch (err) {
+          // A saved iCloud session Apple no longer accepts: forget it and
+          // show the sign-in button again.
+          clearCloudSession();
+          identity = await setUpAuth();
+        }
         if (cancelled.current) return;
         if (identity) return finishApple();
         setAppleState('ready');
@@ -43,7 +52,10 @@ function Login() {
       } catch (err) {
         if (cancelled.current) return;
         setAppleState('error');
-        setError(err.message || 'Connexion Apple impossible.');
+        clearCloudSession();
+        // CloudKit errors carry a code and Apple's reason: show both
+        const detail = [err.ckErrorCode, err.reason].filter(Boolean).join(' – ');
+        setError(detail || err.message || 'Connexion Apple impossible.');
       }
     }
 
