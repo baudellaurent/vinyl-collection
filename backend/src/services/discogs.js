@@ -70,14 +70,21 @@ function hasNonLatinChars(str) {
 }
 
 /**
- * Search Discogs by artist and album name.
+ * Search Discogs vinyl releases (and, on page 1 without a country filter,
+ * masters) by artist and/or album title.
+ *
+ * Sorting is done by Discogs over the whole result set, not on one page:
+ * 'weighted' = most wanted first (the popularity measure the discography also
+ * uses), 'date' = oldest first, 'relevance' = Discogs order.
+ *
  * @param {string} artist
  * @param {string} album
  * @param {string} country - e.g. 'US', 'UK', 'France' (empty = all)
- * @param {number} page - page number (1-based)
- * @returns {Promise<Array>} Up to 8 normalized release objects
+ * @param {number} page
+ * @param {string} sortOrder - 'relevance' | 'date' | 'weighted'
+ * @returns {Promise<{results: Object[], hasMore: boolean}>}
  */
-async function searchByArtistAlbum(artist, album, country = '', page = 1) {
+async function searchByArtistAlbum(artist, album, country = '', page = 1, sortOrder = 'relevance') {
   const baseParams = {
     artist,
     release_title: album,
@@ -86,32 +93,35 @@ async function searchByArtistAlbum(artist, album, country = '', page = 1) {
     page,
     token: TOKEN,
   };
-
-  if (country) {
-    baseParams.country = country;
+  if (country) baseParams.country = country;
+  if (sortOrder === 'weighted') {
+    baseParams.sort = 'want';
+    baseParams.sort_order = 'desc';
+  } else if (sortOrder === 'date') {
+    baseParams.sort = 'year';
+    baseParams.sort_order = 'asc';
   }
 
-  // Search releases with country filter
   const releaseResponse = await client.get('/database/search', {
     params: { ...baseParams, type: 'release' },
   });
   const releases = (releaseResponse.data.results || [])
     .filter((r) => !hasNonLatinChars(r.title));
+  const pagination = releaseResponse.data.pagination || {};
 
-  // If no country filter, also search masters (page 1 only)
+  // Masters first on page 1: one entry per album instead of every pressing
   let masters = [];
   if (!country && page === 1) {
     const masterResponse = await client.get('/database/search', {
-      params: { ...baseParams, type: 'master' },
+      params: { ...baseParams, type: 'master', per_page: 10 },
     });
     masters = (masterResponse.data.results || [])
       .filter((r) => !hasNonLatinChars(r.title));
   }
 
-  // Merge, deduplicate by normalized title+year, limit to 8
-  const combined = [...masters, ...releases];
+  // Deduplicate by normalized title+year (a master and its pressings)
   const seen = new Set();
-  const deduped = combined.filter((r) => {
+  let results = [...masters, ...releases].filter((r) => {
     const normalizedTitle = (r.title || '')
       .replace(/^[^-]+ - /i, '')
       .toLowerCase()
@@ -122,10 +132,23 @@ async function searchByArtistAlbum(artist, album, country = '', page = 1) {
     return true;
   });
 
-  return deduped.slice(0, 8).map((item) => ({
-    ...normalizeRelease(item),
-    country: item.country || null,
-  }));
+  // Keep the merged masters + releases in the requested order
+  if (sortOrder === 'weighted') {
+    results.sort((a, b) => (b.community?.want || 0) - (a.community?.want || 0));
+  } else if (sortOrder === 'date') {
+    const year = (r) => parseInt(r.year, 10) || 9999;
+    results.sort((a, b) => year(a) - year(b));
+  }
+
+  return {
+    results: results.map((item) => ({
+      ...normalizeRelease(item),
+      country: item.country || null,
+      want: item.community?.want ?? null,
+      have: item.community?.have ?? null,
+    })),
+    hasMore: (pagination.page || page) < (pagination.pages || 0),
+  };
 }
 
 /**

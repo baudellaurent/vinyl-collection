@@ -4,6 +4,8 @@ struct SettingsView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(CollectionStore.self) private var store
     @State private var confirmSignOut = false
+    @AppStorage("searchCountry") private var country: PressingCountry = .all
+    @AppStorage("searchSort") private var sort: DiscogsSort = .relevance
 
     var body: some View {
         NavigationStack {
@@ -30,6 +32,19 @@ struct SettingsView: View {
                             Task { await store.syncNow() }
                         }
                     }
+                }
+
+                Section {
+                    Picker("Pays d’édition", selection: $country) {
+                        ForEach(PressingCountry.allCases) { Text($0.label).tag($0) }
+                    }
+                    Picker("Tri des résultats", selection: $sort) {
+                        ForEach(DiscogsSort.allCases) { Text($0.label).tag($0) }
+                    }
+                } header: {
+                    Text("Recherche")
+                } footer: {
+                    Text("Le pays filtre les pressages trouvés sur Discogs. Popularité : les albums que le plus de collectionneurs veulent.")
                 }
 
                 Section("Serveur") {

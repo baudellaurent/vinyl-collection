@@ -51,9 +51,9 @@ final class APIClient {
         try await send("search/barcode/\(Self.segment(barcode))")
     }
 
-    func search(artist: String, album: String, page: Int, sort: String) async throws -> SearchPage {
+    func search(artist: String, album: String, country: String = "", page: Int, sort: String) async throws -> SearchPage {
         try await send("search/query", query: [
-            "artist": artist, "album": album, "page": String(page), "sortOrder": sort,
+            "artist": artist, "album": album, "country": country, "page": String(page), "sortOrder": sort,
         ])
     }
 

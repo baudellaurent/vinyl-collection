@@ -13,11 +13,31 @@ enum DiscogsSort: String, CaseIterable, Identifiable {
     }
 }
 
+/// Pressing country filter, as on the website (Discogs country names).
+enum PressingCountry: String, CaseIterable, Identifiable {
+    case all = "", us = "US", uk = "UK", france = "France", germany = "Germany",
+         canada = "Canada", australia = "Australia", japan = "Japan"
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .all: return "🌍 Tous les pays"
+        case .us: return "🇺🇸 États-Unis"
+        case .uk: return "🇬🇧 Royaume-Uni"
+        case .france: return "🇫🇷 France"
+        case .germany: return "🇩🇪 Allemagne"
+        case .canada: return "🇨🇦 Canada"
+        case .australia: return "🇦🇺 Australie"
+        case .japan: return "🇯🇵 Japon"
+        }
+    }
+}
+
 struct SearchView: View {
     @Environment(CollectionStore.self) private var store
     @State private var artist = ""
     @State private var album = ""
     @AppStorage("searchSort") private var sort: DiscogsSort = .relevance
+    @AppStorage("searchCountry") private var country: PressingCountry = .all
     @State private var results: [Release] = []
     @State private var page = 1
     @State private var hasMore = false
@@ -44,6 +64,9 @@ struct SearchView: View {
                         ForEach(DiscogsSort.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    Picker("Pays d’édition", selection: $country) {
+                        ForEach(PressingCountry.allCases) { Text($0.label).tag($0) }
+                    }
                     Button {
                         Task { await run(reset: true) }
                     } label: {
@@ -88,6 +111,9 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("Recherche")
+            .onChange(of: country) { _, _ in
+                if searched { Task { await run(reset: true) } }
+            }
             .onChange(of: sort) { _, _ in
                 if searched { Task { await run(reset: true) } }
             }
@@ -103,8 +129,14 @@ struct SearchView: View {
         defer { isLoading = false }
         let nextPage = reset ? 1 : page + 1
         do {
-            let response = try await APIClient.shared.search(artist: artist, album: album, page: nextPage, sort: sort.rawValue)
-            results = reset ? response.results : results + response.results
+            let response = try await APIClient.shared.search(artist: artist, album: album, country: country.rawValue, page: nextPage, sort: sort.rawValue)
+            if reset {
+                results = response.results
+            } else {
+                // Discogs pages can overlap when the catalogue moves; keep ids unique for the list
+                let known = Set(results.map(\.id))
+                results += response.results.filter { !known.contains($0.id) }
+            }
             page = nextPage
             hasMore = response.hasMore ?? false
             searched = true

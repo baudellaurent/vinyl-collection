@@ -83,27 +83,16 @@ router.get('/query', async (req, res, next) => {
 
     const pageNum = Math.max(1, parseInt(page) || 1);
 
-    let results = await discogs.searchByArtistAlbum(
+    const { results, hasMore } = await discogs.searchByArtistAlbum(
       artist || '',
       album || '',
       country || '',
-      pageNum
+      pageNum,
+      ['relevance', 'date', 'weighted'].includes(sortOrder) ? sortOrder : 'relevance'
     );
 
-    // Apply sort order
-    if (sortOrder === 'date') {
-      results = results.sort((a, b) => (a.year || 9999) - (b.year || 9999));
-    } else if (sortOrder === 'weighted') {
-      results = results.sort((a, b) => {
-        const scoreA = (a.rating || 0) * Math.log(1 + (a.rating_count || 0));
-        const scoreB = (b.rating || 0) * Math.log(1 + (b.rating_count || 0));
-        return scoreB - scoreA;
-      });
-    }
-    // 'relevance' = keep Discogs order
-
     if (results.length === 0) {
-      return res.json({ results: [], page: pageNum, hasMore: false });
+      return res.json({ results: [], page: pageNum, hasMore });
     }
 
     const discogsIds = results.map((r) => r.id).filter(Boolean);
@@ -114,7 +103,7 @@ router.get('/query', async (req, res, next) => {
       return res.json({
         results: results.map((r) => ({ ...r, inCollection: null })),
         page: pageNum,
-        hasMore: results.length === 8,
+        hasMore,
       });
     } else if (req.authMode === 'test') {
       inCollectionIds = require('../services/testStore').getDiscogsIds(req.authToken);
@@ -132,7 +121,7 @@ router.get('/query', async (req, res, next) => {
       inCollection: inCollectionIds.has(r.id),
     }));
 
-    res.json({ results: enriched, page: pageNum, hasMore: results.length === 8 });
+    res.json({ results: enriched, page: pageNum, hasMore });
   } catch (err) {
     next(err);
   }
