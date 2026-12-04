@@ -18,6 +18,7 @@ struct VinylApp: App {
 struct RootView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(CollectionStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -32,6 +33,10 @@ struct RootView: View {
             } else {
                 LoginView()
             }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Back in the app: pick up what changed elsewhere (website, iPad…)
+            if phase == .active, auth.mode == .apple { Task { await store.syncNow() } }
         }
         .onChange(of: auth.mode) { _, newMode in
             if newMode == nil {

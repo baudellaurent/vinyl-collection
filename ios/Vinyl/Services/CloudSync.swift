@@ -27,7 +27,13 @@ final class CloudSync: CKSyncEngineDelegate {
         // Idempotent: makes sure the "Collection" zone exists before the first save
         engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: Vinyl.zoneID))])
 
-        Task { await self.checkAccount() }
+        Task {
+            // Fetch what is already in iCloud (records added by the website or
+            // another device before this one signed in), then send local changes.
+            // Done here, never from handleEvent: CKSyncEngine traps if asked to
+            // sync from inside one of its own delegate callbacks.
+            if await self.checkAccount() { await self.syncNow() }
+        }
     }
 
     func enqueueSave(_ ids: [CKRecord.ID]) {
@@ -140,12 +146,15 @@ final class CloudSync: CKSyncEngineDelegate {
 
     // MARK: Helpers
 
-    private func checkAccount() async {
+    /// Updates the status shown to the user. Returns true when iCloud is usable.
+    @discardableResult
+    private func checkAccount() async -> Bool {
         do {
             let status = try await container.accountStatus()
             switch status {
             case .available:
                 await setStatus(.idle)
+                return true
             case .noAccount:
                 await setStatus(.unavailable("Connecte-toi à iCloud dans les Réglages de l’iPhone."))
             case .restricted, .temporarilyUnavailable:
@@ -158,6 +167,7 @@ final class CloudSync: CKSyncEngineDelegate {
         } catch {
             await setStatus(Self.status(for: error))
         }
+        return false
     }
 
     private func setStatus(_ status: SyncStatus) async {

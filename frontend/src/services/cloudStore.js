@@ -123,7 +123,13 @@ const MESSAGES = {
 
 function cloudError(e) {
   const code = e?.ckErrorCode || e?.serverErrorCode || null;
-  const err = new Error(MESSAGES[code] || e?.reason || e?.message || 'Erreur iCloud');
+  // The record types must exist in the container's schema (CloudKit Console):
+  // the website cannot create them.
+  const missingSchema = /record_?type/i.test(e?.reason || '');
+  const message = missingSchema
+    ? 'La base iCloud n’est pas prête : le type « Vinyl » manque dans le schéma CloudKit.'
+    : MESSAGES[code] || e?.reason || e?.message || 'Erreur iCloud';
+  const err = new Error(message);
   err.ckErrorCode = code;
   return err;
 }
@@ -377,9 +383,16 @@ export async function importVinyls(vinyls, onProgress = () => {}) {
       state.records.set(vinyl.id, vinyl);
       imported++;
     }
-    // Per-record failures (e.g. record already exists): count as skipped
-    skipped += (response.errors || []).length;
+    // A record that already exists is a duplicate: skip it. Any other
+    // failure means nothing reached iCloud for that record: stop and say so.
+    const errors = response.errors || [];
+    const failures = errors.filter((e) => (e.ckErrorCode || e.serverErrorCode) !== 'CONFLICT');
+    skipped += errors.length - failures.length;
     onProgress({ imported, skipped, total: vinyls.length });
+    if (failures.length) {
+      saveCache();
+      throw cloudError(failures[0]);
+    }
   }
   saveCache();
   return { imported, skipped, total: vinyls.length };

@@ -216,8 +216,9 @@ uses their own iCloud.
    domain and set the sign-in callback to **postMessage**. Put it in `CLOUDKIT_API_TOKEN`.
    The token is public by design (sent to the browser by `/api/auth/config`); Apple only
    accepts it from the allowed domains.
-3. Deploy, then sign in once on the website. In the `development` environment CloudKit
-   creates the `Vinyl` record type on the first save.
+3. In **CloudKit Console → Schema → Import Schema…**, import `ios/CloudKit/schema.ckdb`
+   (record types `Vinyl` and `Wish`). The website cannot create record types itself:
+   without them every save fails with *could not find record_type*.
 4. Before switching `CLOUDKIT_ENVIRONMENT` to `production`, deploy the schema to production
    in CloudKit Console.
 

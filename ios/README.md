@@ -21,6 +21,8 @@ vérification de la connexion Apple.
    Réglages → Serveur).
 5. Côté serveur, ajouter le Bundle Identifier à `APPLE_CLIENT_IDS`
    (sinon la connexion Apple répond 401).
+6. Dans **CloudKit Console → Import Schema…**, importer `CloudKit/schema.ckdb`
+   (types `Vinyl` et `Wish`). Sans eux, le site ne peut rien enregistrer dans iCloud.
 
 ## Architecture
 

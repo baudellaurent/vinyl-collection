@@ -29,6 +29,9 @@ const mockDb = (() => {
     },
     async saveRecords(batch) {
       this.calls.save++;
+      if (this.missingType) {
+        return { hasErrors: true, records: [], errors: batch.map((r) => ({ ckErrorCode: 'NOT_FOUND', reason: "could not find record_type with name 'Vinyl'", recordName: r.recordName })) };
+      }
       const saved = [];
       const errors = [];
       for (const r of batch) {
@@ -158,6 +161,17 @@ test('import skips vinyls already present and is safe to rerun', async () => {
   const second = await store.importVinyls(legacy);
   expect(second).toEqual({ imported: 0, skipped: 4, total: 4 });
   expect((await store.getCollection()).total).toBe(3);
+});
+
+test('import reports iCloud failures instead of counting them as skipped', async () => {
+  mockDb.missingType = true;
+  try {
+    await expect(store.importVinyls([{ legacy_id: 9, discogs_id: '9', title: 'Kind of Blue', artist: 'Miles Davis' }]))
+      .rejects.toThrow(/schéma CloudKit/);
+    expect(store.findByDiscogsId('9')).toBeFalsy();
+  } finally {
+    mockDb.missingType = false;
+  }
 });
 
 test('logout clears the local copy', async () => {
