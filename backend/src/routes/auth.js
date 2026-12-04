@@ -76,7 +76,7 @@ router.post('/apple', loginLimiter, async (req, res) => {
  */
 router.post('/cloudkit', loginLimiter, async (req, res) => {
   try {
-    const { userId } = await appleAuth.verifyCloudKitWebToken(req.body?.ckWebAuthToken);
+    const { userId } = await appleAuth.verifyCloudKitWebToken(req.body?.ckWebAuthToken, req.get('origin'));
     issueAppleSession(res, userId, 'cloudkit');
   } catch (err) {
     sendAuthError(res, err);

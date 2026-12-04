@@ -199,6 +199,7 @@ and computes recommendations from the collection the client sends.
 | `CLOUDKIT_CONTAINER` | CloudKit container id, e.g. `iCloud.com.clhv.vinyl` |
 | `CLOUDKIT_ENVIRONMENT` | `development` or `production` |
 | `CLOUDKIT_API_TOKEN` | API token from CloudKit Console, with the site's domain allowed |
+| `CLOUDKIT_ORIGIN` | The site's address, e.g. `https://yourdomain.com`. Apple only accepts a domain-restricted token from an allowed origin, including the server's own check of web sign-ins. If unset, the browser's `Origin` header is used. |
 | `LEGACY_LOGIN_ENABLED` | `true` by default. Set to `false` once your collection is imported into iCloud: the old password login, `?autologin=`, the `x-api-key` header and existing personal sessions are then refused, and the import button disappears. |
 
 Until these are set, `/api/auth/apple` and `/api/auth/cloudkit` answer `503` and everything

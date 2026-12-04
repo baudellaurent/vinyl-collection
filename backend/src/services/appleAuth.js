@@ -30,6 +30,9 @@ function config() {
     ckContainer: process.env.CLOUDKIT_CONTAINER || '',
     ckEnvironment: process.env.CLOUDKIT_ENVIRONMENT || 'development',
     ckApiToken: process.env.CLOUDKIT_API_TOKEN || '',
+    // The site's address, e.g. https://example.com. Apple only accepts an API
+    // token restricted to some domains from those origins, server calls included.
+    ckOrigin: (process.env.CLOUDKIT_ORIGIN || '').replace(/\/+$/, ''),
   };
 }
 
@@ -104,10 +107,13 @@ async function verifyAppleIdentityToken(identityToken) {
 
 /**
  * Verify a CloudKit JS web auth token by fetching the current user.
+ * @param {string} ckWebAuthToken the browser's iCloud session
+ * @param {string} [requestOrigin] the Origin header the browser sent us; used
+ *   when CLOUDKIT_ORIGIN is not set
  * @returns {Promise<{ userId: string }>}
  */
-async function verifyCloudKitWebToken(ckWebAuthToken) {
-  const { ckContainer, ckEnvironment, ckApiToken } = config();
+async function verifyCloudKitWebToken(ckWebAuthToken, requestOrigin) {
+  const { ckContainer, ckEnvironment, ckApiToken, ckOrigin } = config();
   if (!ckContainer || !ckApiToken) throw authError('CloudKit is not configured on this server', 503);
   if (typeof ckWebAuthToken !== 'string' || ckWebAuthToken.length < 10) {
     throw authError('Malformed CloudKit token', 400);
@@ -116,14 +122,18 @@ async function verifyCloudKitWebToken(ckWebAuthToken) {
   const url = `https://api.apple-cloudkit.com/database/1/${encodeURIComponent(ckContainer)}`
     + `/${encodeURIComponent(ckEnvironment)}/public/users/current`;
 
+  const origin = ckOrigin || (/^https:\/\/[^/\s]+$/.test(requestOrigin || '') ? requestOrigin : '');
+
   let data;
   try {
     ({ data } = await axios.get(url, {
       params: { ckAPIToken: ckApiToken, ckWebAuthToken },
+      headers: origin ? { Origin: origin } : {},
       timeout: 8000,
     }));
   } catch (e) {
     const status = e.response?.status;
+    console.warn('CloudKit session check refused:', status, e.response?.data?.serverErrorCode || e.code);
     if (status === 401 || status === 421) throw authError('CloudKit session is not valid');
     throw authError('CloudKit verification failed', 502);
   }
