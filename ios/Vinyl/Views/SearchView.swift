@@ -89,6 +89,7 @@ struct SearchView: View {
                             NavigationLink(value: release) {
                                 ReleaseRow(release: release, owned: store.owned(release) != nil)
                             }
+                            .contextMenu { ListenMenuItem(artist: release.artist, title: release.displayTitle) }
                         }
                         if hasMore {
                             Button {

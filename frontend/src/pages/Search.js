@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { searchQuery, addToCollection, removeFromCollectionByDiscogsId } from '../services/api';
 import { useSettings } from '../context/SettingsContext';
+import { listenURL, listenService } from '../services/listen';
 
 function SearchResultItem({ result, onAdd, onRemove, isAdding, isRemoving }) {
   const navigate = useNavigate();
+  const { settings } = useSettings();
+  const service = listenService(settings.listenService);
   return (
     <div className="search-result-item">
       {result.cover_url ? (
@@ -40,6 +43,18 @@ function SearchResultItem({ result, onAdd, onRemove, isAdding, isRemoving }) {
           {result.rating && <span> · ★ {Number(result.rating).toFixed(2)}</span>}
         </div>
       </div>
+
+      <a
+        className="btn btn-secondary"
+        href={listenURL(service.value, result.artist, result.title)}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`Écouter ${result.title} sur ${service.label}`}
+        title={`Écouter sur ${service.label}`}
+        style={{ flexShrink: 0, padding: '8px 12px', fontSize: '0.8rem', textDecoration: 'none', marginRight: 6 }}
+      >
+        ▶
+      </a>
 
       {result.inCollection ? (
         <button

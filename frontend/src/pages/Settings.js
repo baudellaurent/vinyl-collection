@@ -4,6 +4,7 @@ import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import LegacyImport from '../components/LegacyImport';
 import { getAuthConfig } from '../services/cloudkit';
+import { LISTEN_SERVICES } from '../services/listen';
 
 const COUNTRIES = [
   { value: '', label: '🌍 Tous les pays' },
@@ -101,6 +102,22 @@ function Settings() {
             </button>
           ))}
         </div>
+      </SettingRow>
+
+      <SettingRow
+        label="Écouter avec"
+        description="Le bouton « Écouter » d’un album ouvre ce service (son app sur téléphone si elle est installée)"
+      >
+        <select
+          className="form-input"
+          value={settings.listenService}
+          onChange={(e) => updateSetting('listenService', e.target.value)}
+          style={{ cursor: 'pointer' }}
+        >
+          {LISTEN_SERVICES.map((s) => (
+            <option key={s.value} value={s.value}>{s.label}</option>
+          ))}
+        </select>
       </SettingRow>
 
       <SettingRow

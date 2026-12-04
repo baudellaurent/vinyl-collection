@@ -30,6 +30,7 @@ struct DiscographyView: View {
                     NavigationLink(value: release) {
                         ReleaseRow(release: release, owned: store.owned(release) != nil, rank: release.rank)
                     }
+                    .contextMenu { ListenMenuItem(artist: release.artist, title: release.displayTitle) }
                 }
                 if hasMore {
                     Button {

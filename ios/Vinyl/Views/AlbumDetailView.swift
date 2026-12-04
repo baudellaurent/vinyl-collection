@@ -45,11 +45,7 @@ struct AlbumDetailView: View {
                     ownedSection(owned)
                 }
 
-                Link(destination: appleMusicURL) {
-                    Label("Écouter sur Apple Music", systemImage: "music.note")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.bordered)
+                ListenButton(artist: release.artist, title: release.displayTitle)
             }
             .padding()
             .frame(maxWidth: 600)
@@ -166,12 +162,5 @@ struct AlbumDetailView: View {
         guard trimmed != (vinyl.notes ?? "") else { return }
         vinyl.notes = trimmed.isEmpty ? nil : trimmed
         store.update(vinyl)
-    }
-
-    private var appleMusicURL: URL {
-        let term = "\(release.artist) \(release.displayTitle)"
-        var components = URLComponents(string: "https://music.apple.com/search")!
-        components.queryItems = [URLQueryItem(name: "term", value: term)]
-        return components.url!
     }
 }

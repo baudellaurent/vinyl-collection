@@ -198,6 +198,7 @@ struct CollectionView: View {
 
     @ViewBuilder
     private func contextActions(_ vinyl: Vinyl) -> some View {
+        ListenMenuItem(artist: vinyl.artist, title: vinyl.title)
         NavigationLink(value: ArtistRoute(name: vinyl.artist)) {
             Label("Discographie de \(vinyl.artist)", systemImage: "music.mic")
         }

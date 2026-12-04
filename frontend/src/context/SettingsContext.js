@@ -6,6 +6,7 @@ const defaults = {
   country: 'US',
   sortOrder: 'relevance', // 'relevance' | 'date' | 'weighted'
   viewMode: 'grid', // 'grid' | 'list'
+  listenService: 'spotify', // see services/listen.js
 };
 
 const SettingsContext = createContext(null);

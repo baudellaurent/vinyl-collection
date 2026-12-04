@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
+import { listenURL, listenService } from '../services/listen';
+import { useSettings } from '../context/SettingsContext';
 import { addToCollection, removeFromCollection, removeFromCollectionByDiscogsId, getCollection } from '../services/api';
 
 function AlbumDetail() {
   const { id } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { settings } = useSettings();
 
   const [album, setAlbum] = useState(location.state?.album || null);
   const [inCollection, setInCollection] = useState(location.state?.album?.inCollection || false);
@@ -189,6 +192,16 @@ function AlbumDetail() {
               {isActing ? 'Ajout...' : '+ Ajouter à la collection'}
             </button>
           )}
+
+          <a
+            className="btn btn-secondary btn-full"
+            href={listenURL(settings.listenService, artistName, album.title)}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ textAlign: 'center', textDecoration: 'none' }}
+          >
+            ▶ Écouter sur {listenService(settings.listenService).label}
+          </a>
 
           {artistName && (
             <button

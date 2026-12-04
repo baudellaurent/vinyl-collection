@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var confirmSignOut = false
     @AppStorage("searchCountry") private var country: PressingCountry = .all
     @AppStorage("searchSort") private var sort: DiscogsSort = .relevance
+    @AppStorage(ListenService.storageKey) private var listenService: ListenService = .spotify
 
     var body: some View {
         NavigationStack {
@@ -32,6 +33,16 @@ struct SettingsView: View {
                             Task { await store.syncNow() }
                         }
                     }
+                }
+
+                Section {
+                    Picker("Écouter avec", selection: $listenService) {
+                        ForEach(ListenService.allCases) { Text($0.name).tag($0) }
+                    }
+                } header: {
+                    Text("Écoute")
+                } footer: {
+                    Text("Le bouton « Écouter » d’un album ouvre ce service, dans son app si elle est installée.")
                 }
 
                 Section {
