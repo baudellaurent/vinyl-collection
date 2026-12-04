@@ -6,7 +6,8 @@ import Foundation
 /// handled by the system). The website reads and writes the same records.
 final class CloudSync: CKSyncEngineDelegate {
     private let container: CKContainer
-    private weak var store: CollectionStore?
+    /// Set once in init, only read afterwards (on the main actor).
+    nonisolated(unsafe) private weak var store: CollectionStore?
     private let stateURL: URL
     private var engine: CKSyncEngine?
 
