@@ -105,6 +105,7 @@ struct CollectionView: View {
         } else if filtered.isEmpty {
             ContentUnavailableView.search(text: query)
         } else {
+            ScrollViewReader { proxy in
             ScrollView {
                 Text("\(filtered.count) vinyle\(filtered.count > 1 ? "s" : "")" + (genre.map { " · \($0)" } ?? ""))
                     .font(.subheadline)
@@ -131,6 +132,28 @@ struct CollectionView: View {
                 }
                 .padding(.bottom)
             }
+            .overlay(alignment: .trailing) {
+                if showIndex {
+                    SectionIndex(titles: sections.map(\.title), label: indexLabel) { title in
+                        proxy.scrollTo(title, anchor: .top)
+                    }
+                    .padding(.trailing, 2)
+                }
+            }
+            }
+        }
+    }
+
+    /// The A–Z (or decade) scroller on the right edge; months are too many to index.
+    private var showIndex: Bool { sort != .recent && sections.count > 3 }
+
+    private func indexLabel(_ title: String) -> String {
+        switch sort {
+        case .year:
+            if title == "Année inconnue" { return "?" }
+            return "'" + String(title.suffix(2))
+        default:
+            return title
         }
     }
 
@@ -153,7 +176,8 @@ struct CollectionView: View {
                 .contextMenu { contextActions(vinyl) }
             }
         }
-        .padding(.horizontal)
+        .padding(.leading)
+        .padding(.trailing, showIndex ? 30 : 16)
     }
 
     private func list(_ items: [Vinyl]) -> some View {
@@ -161,7 +185,8 @@ struct CollectionView: View {
             ForEach(items) { vinyl in
                 NavigationLink(value: vinyl) {
                     ReleaseRow(release: Release(vinyl: vinyl), owned: false)
-                        .padding(.horizontal)
+                        .padding(.leading)
+                        .padding(.trailing, showIndex ? 30 : 16)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -199,6 +224,50 @@ struct CollectionView: View {
         } label: {
             Image(systemName: genre == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 .accessibilityLabel("Trier et filtrer")
+        }
+    }
+}
+
+/// A compact index on the right edge: tap or slide a finger to jump to a section.
+private struct SectionIndex: View {
+    let titles: [String]
+    let label: (String) -> String
+    let onSelect: (String) -> Void
+    @State private var current: String?
+    private let rowHeight: CGFloat = 16
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(titles, id: \.self) { title in
+                Text(label(title))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(current == title ? Color.primary : Color.accentColor)
+                    .frame(width: 22, height: rowHeight)
+            }
+        }
+        .padding(.vertical, 4)
+        .background(.ultraThinMaterial.opacity(current == nil ? 0 : 1), in: Capsule())
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { drag in
+                    let i = Int((drag.location.y - 4) / rowHeight)
+                    let title = titles[min(max(i, 0), titles.count - 1)]
+                    if title != current {
+                        current = title
+                        onSelect(title)
+                    }
+                }
+                .onEnded { _ in current = nil }
+        )
+        .sensoryFeedback(.selection, trigger: current) { _, new in new != nil }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Index")
+        .accessibilityAdjustableAction { direction in
+            let i = current.flatMap { titles.firstIndex(of: $0) } ?? -1
+            let next = direction == .increment ? min(i + 1, titles.count - 1) : max(i - 1, 0)
+            current = titles[next]
+            onSelect(titles[next])
         }
     }
 }
