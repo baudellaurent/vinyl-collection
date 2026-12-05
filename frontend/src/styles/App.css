@@ -1079,3 +1079,20 @@ img {
   background: var(--accent);
   transition: width var(--transition);
 }
+
+/* Discogs market price under the album cover */
+.album-price {
+  margin-top: 10px;
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.album-price a { color: var(--accent); text-decoration: none; }
+.album-price-scope {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.album-price-muted { font-weight: 400; color: var(--text-muted); font-size: 0.8rem; }

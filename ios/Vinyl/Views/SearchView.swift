@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// Sort orders understood by the server (search and discography).
@@ -45,6 +46,10 @@ struct SearchView: View {
     @State private var errorMessage: String?
     @State private var searched = false
     @FocusState private var focus: Field?
+    @State private var showCamera = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var readingCover = false
+    @State private var coverNote: String?
 
     enum Field { case artist, album }
 
@@ -52,6 +57,7 @@ struct SearchView: View {
         NavigationStack {
             List {
                 Section {
+                    coverScanRow
                     TextField("Artiste", text: $artist)
                         .focused($focus, equals: .artist)
                         .submitLabel(.next)
@@ -112,6 +118,22 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("Recherche")
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraPicker { image in
+                    showCamera = false
+                    if let image { Task { await readCover(image) } }
+                }
+                .ignoresSafeArea()
+            }
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                photoItem = nil
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                        await readCover(image)
+                    }
+                }
+            }
             .onChange(of: country) { _, _ in
                 if searched { Task { await run(reset: true) } }
             }
@@ -119,6 +141,52 @@ struct SearchView: View {
                 if searched { Task { await run(reset: true) } }
             }
             .libraryDestinations()
+        }
+    }
+
+    /// Photograph a cover (or pick a photo): its text fills the fields.
+    private var coverScanRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button {
+                        showCamera = true
+                    } label: {
+                        Label("Scanner une pochette", systemImage: "camera.viewfinder")
+                    }
+                    .buttonStyle(.borderless)
+                }
+                Spacer()
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    Label("Photo", systemImage: "photo.on.rectangle")
+                }
+                .buttonStyle(.borderless)
+            }
+            .lineLimit(1)
+            .disabled(readingCover)
+            if let coverNote {
+                HStack(spacing: 6) {
+                    if readingCover { ProgressView().controlSize(.small) }
+                    Text(coverNote).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func readCover(_ image: UIImage) async {
+        readingCover = true
+        coverNote = "Lecture de la pochette…"
+        defer { readingCover = false }
+        do {
+            let guess = try await CoverReader.read(image)
+            artist = guess.artist
+            album = guess.album
+            coverNote = guess.confirmed
+                ? "Trouvé sur Discogs d’après la pochette."
+                : "Texte lu sur la pochette : vérifie les champs avant de chercher."
+            await run(reset: true)
+        } catch {
+            coverNote = error.localizedDescription
         }
     }
 

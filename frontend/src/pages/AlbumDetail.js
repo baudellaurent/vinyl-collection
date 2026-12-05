@@ -2,7 +2,41 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { listenURL, listenService } from '../services/listen';
 import { useSettings } from '../context/SettingsContext';
-import { addToCollection, removeFromCollection, removeFromCollectionByDiscogsId, getCollection, getAlbumDetails, saveDetails } from '../services/api';
+import { addToCollection, removeFromCollection, removeFromCollectionByDiscogsId, getCollection, getAlbumDetails, saveDetails, getAlbumPrice, priceSummary } from '../services/api';
+
+/** Discogs market price, under the cover; links to the copies for sale. */
+function PriceLine({ album }) {
+  const [price, setPrice] = useState(undefined); // undefined: loading, null: unavailable
+  const id = String(album?.discogs_id || album?.id || '');
+  const type = album?.type;
+  const title = album?.title;
+
+  useEffect(() => {
+    if (!/^\d+$/.test(id)) {
+      setPrice(null);
+      return undefined;
+    }
+    let cancelled = false;
+    setPrice(undefined);
+    getAlbumPrice(id, { type, title })
+      .then((p) => { if (!cancelled) setPrice(p); })
+      .catch(() => { if (!cancelled) setPrice(null); });
+    return () => { cancelled = true; };
+  }, [id, type, title]);
+
+  if (price === undefined) return <p className="album-price album-price-muted">Prix Discogs…</p>;
+  if (price === null) return null;
+  const summary = priceSummary(price);
+  if (!summary) return <p className="album-price album-price-muted">Aucun exemplaire en vente sur Discogs</p>;
+  return (
+    <p className="album-price">
+      <a href={price.url} target="_blank" rel="noopener noreferrer">💶 {summary}</a>
+      <span className="album-price-scope">
+        {price.scope === 'main_release' ? 'Prix Discogs de l’édition principale' : 'Prix Discogs de ce pressage'}
+      </span>
+    </p>
+  );
+}
 
 function AlbumDetail() {
   const { id } = useParams();
@@ -190,6 +224,7 @@ function AlbumDetail() {
               🎵
             </div>
           )}
+          <PriceLine album={album} />
         </div>
 
         <div className="album-detail-info">

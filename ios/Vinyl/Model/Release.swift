@@ -240,3 +240,33 @@ extension KeyedDecodingContainer {
         return nil
     }
 }
+
+/// Lowest price of an album on the Discogs marketplace (GET /api/search/price).
+struct DiscogsPrice: Decodable {
+    var lowestPrice: Double?
+    var currency: String
+    var numForSale: Int
+    /// "release": this exact pressing; "main_release": the album's main pressing.
+    var scope: String
+    var url: URL?
+
+    enum CodingKeys: String, CodingKey {
+        case lowestPrice = "lowest_price", currency, numForSale = "num_for_sale", scope, url
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lowestPrice = try c.decodeIfPresent(Double.self, forKey: .lowestPrice)
+        currency = try c.decodeIfPresent(String.self, forKey: .currency) ?? "EUR"
+        numForSale = try c.decodeIfPresent(Int.self, forKey: .numForSale) ?? 0
+        scope = try c.decodeIfPresent(String.self, forKey: .scope) ?? "release"
+        url = try c.decodeIfPresent(String.self, forKey: .url).flatMap(URL.init(string:))
+    }
+
+    /// "À partir de 24,50 € · 312 en vente", or nil when nothing is for sale.
+    var summary: String? {
+        guard let lowestPrice, numForSale > 0 else { return nil }
+        let price = lowestPrice.formatted(.currency(code: currency).locale(Locale(identifier: "fr_FR")))
+        return "À partir de \(price) · \(numForSale) en vente"
+    }
+}

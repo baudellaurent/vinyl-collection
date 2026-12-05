@@ -14,6 +14,10 @@ struct AlbumDetailView: View {
     @State private var details: ReleaseDetails?
     @State private var tracksLoading = false
     @State private var tracksError: String?
+    @State private var price: DiscogsPrice?
+    @State private var priceState: PriceState = .loading
+
+    enum PriceState { case loading, loaded, unavailable }
     @FocusState private var notesFocused: Bool
 
     private var owned: Vinyl? {
@@ -27,6 +31,8 @@ struct AlbumDetailView: View {
                     .frame(maxWidth: 320)
                     .shadow(color: .black.opacity(0.4), radius: 20, y: 10)
                     .padding(.top, 12)
+
+                priceLine
 
                 VStack(spacing: 6) {
                     Button(action: toggleTracks) {
@@ -91,6 +97,7 @@ struct AlbumDetailView: View {
         .onAppear {
             if !notesLoaded { notes = owned?.notes ?? ""; notesLoaded = true }
         }
+        .task { await loadPrice() }
         .onDisappear(perform: saveNotes)
         .onChange(of: notesFocused) { _, focused in if !focused { saveNotes() } }
     }
@@ -163,6 +170,52 @@ struct AlbumDetailView: View {
             } catch {
                 tracksError = error.localizedDescription
             }
+        }
+    }
+
+    /// Market price under the cover: from the album's Discogs page, opens the
+    /// copies for sale there.
+    @ViewBuilder
+    private var priceLine: some View {
+        switch priceState {
+        case .loading:
+            Text("Prix Discogs…").font(.footnote).foregroundStyle(.secondary).redacted(reason: .placeholder)
+        case .unavailable:
+            EmptyView()
+        case .loaded:
+            if let summary = price?.summary {
+                let label = Label(summary, systemImage: "eurosign.circle")
+                    .font(.subheadline.weight(.medium))
+                VStack(spacing: 2) {
+                    if let url = price?.url {
+                        Link(destination: url) { label }
+                    } else {
+                        label
+                    }
+                    Text(price?.scope == "main_release" ? "Prix Discogs de l’édition principale" : "Prix Discogs de ce pressage")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Label("Aucun exemplaire en vente sur Discogs", systemImage: "eurosign.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func loadPrice() async {
+        guard price == nil else { return }
+        let id = owned?.discogsID ?? release.id
+        guard id.allSatisfy(\.isNumber), !id.isEmpty else {
+            priceState = .unavailable
+            return
+        }
+        do {
+            price = try await APIClient.shared.price(id: id, type: owned == nil ? release.type : nil, title: release.displayTitle)
+            priceState = .loaded
+        } catch {
+            priceState = .unavailable
         }
     }
 
