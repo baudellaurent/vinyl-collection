@@ -9,6 +9,7 @@ import Search from './pages/Search';
 import Settings from './pages/Settings';
 import AlbumDetail from './pages/AlbumDetail';
 import Discography from './pages/Discography';
+import { SharedCollections, SharedCollection } from './pages/SharedCollections';
 import Recommendations from './pages/Recommendations';
 import Login from './pages/Login';
 import Help from './pages/Help';
@@ -113,6 +114,8 @@ function AppContent() {
           <Route path="/recommendations" element={<Recommendations />} />
           <Route path="/album/:id" element={<AlbumDetail />} />
           <Route path="/discography/:artist" element={<Discography />} />
+          <Route path="/shared" element={<SharedCollections />} />
+          <Route path="/shared/:owner" element={<SharedCollection />} />
         </Routes>
         <BottomNav />
       </div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import LegacyImport from '../components/LegacyImport';
@@ -79,6 +79,17 @@ function Settings() {
           description="Copie ta collection Discogs dans ton iCloud, depuis ton profil public ou le fichier CSV exporté par Discogs."
         >
           <DiscogsImport />
+        </SettingRow>
+      )}
+
+      {auth?.mode === 'apple' && (
+        <SettingRow
+          label="Collections partagées avec moi"
+          description="Les collections que tes proches partagent avec toi depuis l’app iPhone, en lecture seule."
+        >
+          <Link to="/shared" className="btn btn-secondary" style={{ textDecoration: 'none', display: 'inline-block' }}>
+            👥 Voir les collections partagées
+          </Link>
         </SettingRow>
       )}
 
