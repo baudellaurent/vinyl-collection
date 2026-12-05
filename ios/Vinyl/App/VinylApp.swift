@@ -44,7 +44,7 @@ struct RootView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(shared.justAcceptedCanEdit
-                 ? "\(shared.justAccepted ?? "") partage sa collection avec toi, et tu peux la modifier. Touche le titre « Ma collection » pour en faire ta collection principale."
+                 ? "\(shared.justAccepted ?? "") partage sa collection avec toi, et tu peux la modifier. Pour en faire ta collection principale, touche le bouton de tri (en haut à droite de ta collection) puis « Collection »."
                  : "\(shared.justAccepted ?? "") partage sa collection avec toi. Retrouve-la dans Réglages → Collections partagées avec moi.")
         }
         .onChange(of: scenePhase) { _, phase in

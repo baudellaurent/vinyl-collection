@@ -51,6 +51,8 @@ struct ActiveSharedCollection: Codable, Equatable {
     var displayName: String
 
     var zoneID: CKRecordZone.ID { CKRecordZone.ID(zoneName: Vinyl.zoneID.zoneName, ownerName: ownerName) }
+    /// The owner's name is known (iCloud does not always give it).
+    var isNamed: Bool { displayName != SharedCollection.unnamedOwner }
 }
 
 /// The collection on this device: a local copy, kept in sync with iCloud for
@@ -109,7 +111,9 @@ final class CollectionStore {
             guard self.activeShared?.ownerName == gone.ownerName else { return }
             self.use(nil)
             if let stale { try? FileManager.default.removeItem(at: stale) }
-            self.syncStatus = .failed("La collection de \(gone.displayName) n’est plus partagée avec toi.")
+            self.syncStatus = .failed(gone.isNamed
+                ? "La collection de \(gone.displayName) n’est plus partagée avec toi."
+                : "La collection commune n’est plus partagée avec toi.")
         }
     }
 

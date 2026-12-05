@@ -37,7 +37,7 @@ struct SettingsView: View {
                     Section("iCloud") {
                         Label(store.syncStatus.label, systemImage: store.syncStatus.systemImage)
                         if let active = store.activeShared {
-                            LabeledContent("Collection utilisée", value: active.displayName)
+                            LabeledContent("Collection utilisée", value: active.isNamed ? "Collection de \(active.displayName)" : "Collection commune")
                         }
                         LabeledContent("Vinyles", value: "\(store.vinyls.count)")
                         Button("Synchroniser maintenant") {

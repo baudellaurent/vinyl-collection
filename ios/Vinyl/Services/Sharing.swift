@@ -98,6 +98,13 @@ struct SharedCollection: Identifiable, Hashable {
     /// The owner lets this user edit it (co-owner).
     var canEdit: Bool
 
+    static let unnamedOwner = "Collection partagée"
+
+    /// Label in the collection picker.
+    var menuTitle: String {
+        ownerName == Self.unnamedOwner ? "Collection commune" : "Collection de \(ownerName)"
+    }
+
     var asActive: ActiveSharedCollection {
         ActiveSharedCollection(ownerName: zoneID.ownerName, displayName: ownerName)
     }
@@ -126,7 +133,9 @@ final class SharedCollections {
         do {
             _ = try await CKContainer(identifier: metadata.containerIdentifier).accept(metadata)
             justAcceptedCanEdit = metadata.participantPermission == .readWrite
-            justAccepted = Self.name(of: metadata.share.owner.userIdentity) ?? "Une collection"
+            let owner = Self.name(of: metadata.ownerIdentity) ?? Self.name(of: metadata.share.owner.userIdentity)
+            if let owner { Self.knownOwnerNames[metadata.share.recordID.zoneID.ownerName] = owner }
+            justAccepted = owner ?? "Un proche"
             await refresh()
         } catch {
             errorMessage = CollectionSharing.message(for: error)
@@ -172,7 +181,8 @@ final class SharedCollections {
             more = changes.moreComing
         }
         let share = records.lazy.compactMap { $0 as? CKShare }.first
-        let owner = share.flatMap { Self.name(of: $0.owner.userIdentity) } ?? "Collection partagée"
+        let owner = share.flatMap { Self.name(of: $0.owner.userIdentity) }
+            ?? Self.knownOwnerNames[zoneID.ownerName] ?? SharedCollection.unnamedOwner
         let vinyls = records.compactMap(Vinyl.init(record:)).sorted {
             let order = $0.artist.localizedStandardCompare($1.artist)
             return order != .orderedSame ? order == .orderedAscending : ($0.sortYear ?? 9999) < ($1.sortYear ?? 9999)
@@ -180,6 +190,13 @@ final class SharedCollections {
         let wishes = records.compactMap(Wish.init(record:)).sorted { $0.addedAt > $1.addedAt }
         let canEdit = share?.currentUserParticipant?.permission == .readWrite
         return SharedCollection(zoneID: zoneID, ownerName: owner, vinyls: vinyls, wishes: wishes, canEdit: canEdit)
+    }
+
+    /// Owner names seen when accepting invitations: the shared database
+    /// does not always give them back afterwards.
+    private static var knownOwnerNames: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: "sharedOwnerNames") as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "sharedOwnerNames") }
     }
 
     private static func name(of identity: CKUserIdentity) -> String? {

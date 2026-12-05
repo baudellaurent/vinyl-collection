@@ -78,8 +78,7 @@ struct CollectionView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle(store.activeShared.map { "Collection de \($0.displayName)" } ?? "Ma collection")
-                .toolbarTitleMenu { collectionMenu }
+                .navigationTitle(store.activeShared == nil ? "Ma collection" : "Collection commune")
                 .searchable(text: $query, prompt: "Artiste ou titre")
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -115,18 +114,19 @@ struct CollectionView: View {
 
     private var editableShared: [SharedCollection] { shared.collections.filter(\.canEdit) }
 
-    /// Tap the title: switch between the user's own collection and the ones
-    /// shared with them that they co-own.
+    /// In the sort and filter menu: switch between the user's own collection
+    /// and the ones shared with them that they co-own. (A title menu instead
+    /// pushed the toolbar buttons into an overflow "…" button.)
     @ViewBuilder
-    private var collectionMenu: some View {
+    private var collectionPicker: some View {
         if !editableShared.isEmpty || store.activeShared != nil {
-            Button { store.use(nil) } label: {
-                Label("Ma collection", systemImage: store.activeShared == nil ? "checkmark" : "person")
-            }
-            ForEach(editableShared) { collection in
-                Button { store.use(collection.asActive) } label: {
-                    Label("Collection de \(collection.ownerName)",
-                          systemImage: store.activeShared?.ownerName == collection.zoneID.ownerName ? "checkmark" : "person.2")
+            Picker("Collection", selection: Binding(
+                get: { store.activeShared?.ownerName },
+                set: { owner in store.use(editableShared.first { $0.zoneID.ownerName == owner }?.asActive) }
+            )) {
+                Label("Ma collection", systemImage: "person").tag(String?.none)
+                ForEach(editableShared) { collection in
+                    Label(collection.menuTitle, systemImage: "person.2").tag(String?.some(collection.zoneID.ownerName))
                 }
             }
         }
@@ -161,7 +161,8 @@ struct CollectionView: View {
         } else {
             ScrollViewReader { proxy in
             ScrollView {
-                Text("\(filtered.count) vinyle\(filtered.count > 1 ? "s" : "")" + (genre.map { " · \($0)" } ?? ""))
+                Text("\(filtered.count) vinyle\(filtered.count > 1 ? "s" : "")" + (genre.map { " · \($0)" } ?? "")
+                     + (store.activeShared.map { $0.isNamed ? " · avec \($0.displayName)" : " · partagée" } ?? ""))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -263,6 +264,7 @@ struct CollectionView: View {
 
     private var optionsMenu: some View {
         Menu {
+            collectionPicker
             Picker("Trier par", selection: $sort) {
                 ForEach(Sort.allCases) { Text($0.label).tag($0) }
             }
