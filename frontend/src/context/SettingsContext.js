@@ -6,6 +6,7 @@ const defaults = {
   country: 'US',
   sortOrder: 'relevance', // 'relevance' | 'date' | 'weighted'
   viewMode: 'grid', // 'grid' | 'list'
+  collectionSort: 'artist', // see COLLECTION_SORTS in components/CollectionGrid.js
   listenService: 'spotify', // see services/listen.js
 };
 

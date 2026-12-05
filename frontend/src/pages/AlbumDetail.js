@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { listenURL, listenService } from '../services/listen';
 import { useSettings } from '../context/SettingsContext';
-import { addToCollection, removeFromCollection, removeFromCollectionByDiscogsId, getCollection } from '../services/api';
+import { addToCollection, removeFromCollection, removeFromCollectionByDiscogsId, getCollection, getAlbumDetails, saveDetails } from '../services/api';
 
 function AlbumDetail() {
   const { id } = useParams();
@@ -17,6 +17,11 @@ function AlbumDetail() {
   const [isActing, setIsActing] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+  const [owned, setOwned] = useState(null);
+  const [showTracks, setShowTracks] = useState(false);
+  const [details, setDetails] = useState(null);
+  const [tracksState, setTracksState] = useState('idle'); // idle | loading | error
+  const [tracksError, setTracksError] = useState(null);
 
   // Check if this album is in the collection
   useEffect(() => {
@@ -30,6 +35,7 @@ function AlbumDetail() {
         if (found) {
           setInCollection(true);
           setCollectionId(found.id);
+          setOwned(found);
           // Only merge non-conflicting fields (don't overwrite title/artist from state)
           if (!album?.title) {
             setAlbum(found);
@@ -54,6 +60,7 @@ function AlbumDetail() {
     try {
       const result = await addToCollection({
         discogs_id: album.id || album.discogs_id,
+        type: album.type || undefined,
         title: album.title,
         artist: album.artist,
         year: album.year,
@@ -119,7 +126,36 @@ function AlbumDetail() {
     );
   }
 
+  const toggleTracks = async () => {
+    const next = !showTracks;
+    setShowTracks(next);
+    if (!next || details || tracksState === 'loading') return;
+    const discogsId = String(owned?.discogs_id || album.discogs_id || album.id || '');
+    if (!/^\d+$/.test(discogsId)) {
+      setTracksState('error');
+      setTracksError('Cet album n’a pas de fiche Discogs.');
+      return;
+    }
+    setTracksState('loading');
+    try {
+      const found = await getAlbumDetails(discogsId, {
+        type: owned ? undefined : album.type,
+        title: album.title,
+      });
+      setDetails(found);
+      setTracksState('idle');
+      if (owned && !owned.original_year) {
+        const updated = await saveDetails(owned, found).catch(() => null);
+        if (updated) setOwned(updated);
+      }
+    } catch (err) {
+      setTracksState('error');
+      setTracksError(err.message);
+    }
+  };
+
   const artistName = album.artist || '';
+  const originalYear = details?.original_year || owned?.original_year || album.original_year || null;
   const rating = album.rating || album.discogs_rating;
   const ratingCount = album.rating_count || album.discogs_rating_count;
 
@@ -157,10 +193,21 @@ function AlbumDetail() {
         </div>
 
         <div className="album-detail-info">
-          <h1 className="album-detail-title">{album.title}</h1>
+          <h1 className="album-detail-title">
+            <button
+              type="button"
+              className="album-title-button"
+              onClick={toggleTracks}
+              aria-expanded={showTracks}
+              title={showTracks ? 'Masquer les titres' : 'Afficher les titres'}
+            >
+              {album.title} <span className="album-title-hint" aria-hidden="true">{showTracks ? '▲' : '♫'}</span>
+            </button>
+          </h1>
           <div className="album-detail-artist">{artistName}</div>
           <div className="album-detail-meta">
             {album.year && <span>📅 {album.year}</span>}
+            {originalYear && originalYear !== album.year && <span>💿 Original {originalYear}</span>}
             {album.genre && <span>🎸 {album.genre}</span>}
             {rating && (
               <span>★ {Number(rating).toFixed(2)}{ratingCount ? ` (${ratingCount} votes)` : ''}</span>
@@ -170,6 +217,31 @@ function AlbumDetail() {
             <div className="success-message mt-16">✓ Dans votre collection</div>
           )}
         </div>
+
+        {showTracks && (
+          <section className="tracklist" aria-label="Titres">
+            <h2 className="tracklist-title">Titres</h2>
+            {tracksState === 'loading' && <div className="spinner" aria-label="Chargement" />}
+            {tracksState === 'error' && <p className="tracklist-empty">{tracksError}</p>}
+            {tracksState === 'idle' && details && (
+              details.tracklist?.length ? (
+                <ol className="tracklist-items">
+                  {details.tracklist.map((t, i) => (t.heading ? (
+                    <li key={i} className="tracklist-heading">{t.title}</li>
+                  ) : (
+                    <li key={i} className="tracklist-track">
+                      <span className="tracklist-pos">{t.position}</span>
+                      <span className="tracklist-name">{t.title}</span>
+                      <span className="tracklist-duration">{t.duration}</span>
+                    </li>
+                  )))}
+                </ol>
+              ) : (
+                <p className="tracklist-empty">Discogs ne donne pas la liste des titres de cet album.</p>
+              )
+            )}
+          </section>
+        )}
 
         {error && <div className="error-message" role="alert">{error}</div>}
         {success && <div className="success-message" role="status">{success}</div>}

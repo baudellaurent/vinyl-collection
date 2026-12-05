@@ -5,11 +5,12 @@ const sections = [
   {
     icon: '🎵',
     title: 'Ma Collection',
-    content: `La page principale affiche tous vos vinyles classés par ordre alphabétique.
+    content: `La page principale affiche tous vos vinyles, classés par artiste.
 
-• Utilisez l'index A-Z pour filtrer rapidement par artiste
+• « Trier par » : artiste, année de l'album original, année du pressage ou ajout récent
+• Utilisez l'index (A-Z ou décennies) pour filtrer rapidement
 • La barre de recherche filtre en temps réel par artiste ou titre
-• Cliquez sur un album pour voir ses détails
+• Cliquez sur un album pour voir ses détails, puis sur son nom pour la liste des titres
 • Dans les Réglages, choisissez entre grandes vignettes ou liste compacte`,
   },
   {
@@ -75,14 +76,15 @@ Section "Nouvelles découvertes" :
 • Affichage : grandes vignettes ou liste compacte
 • Pays d'édition par défaut pour les recherches (US par défaut)
 • Tri des résultats : Popularité / Date / Pertinence
+• Importer depuis Discogs : profil public ou fichier CSV exporté par Discogs
 • Bouton de déconnexion`,
   },
   {
     icon: '🔐',
     title: 'Connexion & Sécurité',
-    content: `Votre collection est protégée par un identifiant et mot de passe.
+    content: `Connectez-vous avec votre compte Apple : votre collection est rangée dans votre iCloud, la même sur le site et sur l'app iPhone.
 
-• Session personnelle valide 24h
+• Le serveur ne garde aucune collection
 • Mode Test : toutes les fonctionnalités disponibles, rien n'est sauvegardé
 • La déconnexion est disponible dans les Réglages
 • En cas d'expiration, vous serez redirigé vers la page de connexion`,

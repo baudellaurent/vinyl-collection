@@ -5,7 +5,7 @@
  *   zone        "Collection" (custom zone, so clients can sync by change token)
  *   record type "Vinyl"
  *   recordName  "discogs-<discogsID>" when known, else "vinyl-<uuid>"
- *   fields      title, artist, year, genre, coverURL, barcode, discogsID,
+ *   fields      title, artist, year, originalYear, genre, coverURL, barcode, discogsID,
  *               masterID, musicbrainzID, discogsRating, discogsRatingCount,
  *               notes, addedAt, legacyID
  *
@@ -64,6 +64,7 @@ const FIELD_MAP = [
   ['title', 'title', 'string'],
   ['artist', 'artist', 'string'],
   ['year', 'year', 'int'],
+  ['original_year', 'originalYear', 'int'],
   ['genre', 'genre', 'string'],
   ['cover_url', 'coverURL', 'string'],
   ['barcode', 'barcode', 'string'],

@@ -200,10 +200,10 @@ and computes recommendations from the collection the client sends.
 | `CLOUDKIT_ENVIRONMENT` | `development` or `production` |
 | `CLOUDKIT_API_TOKEN` | API token from CloudKit Console, with the site's domain allowed |
 | `CLOUDKIT_ORIGIN` | The site's address, e.g. `https://yourdomain.com`. Apple only accepts a domain-restricted token from an allowed origin, including the server's own check of web sign-ins. If unset, the browser's `Origin` header is used. |
-| `LEGACY_LOGIN_ENABLED` | `true` by default. Set to `false` once your collection is imported into iCloud: the old password login, `?autologin=`, the `x-api-key` header and existing personal sessions are then refused, and the import button disappears. |
+| `LEGACY_LOGIN_ENABLED` | Off unless set to `true`. The old password access is retired: the website no longer offers it, and the `x-api-key` header and old personal sessions are refused. Set it to `true` only for a last **Importer ma collection existante** from the old server collection. |
 
-Until these are set, `/api/auth/apple` and `/api/auth/cloudkit` answer `503` and everything
-else works as before. The legacy password login and `?autologin=` stay active during the migration.
+Until these are set, `/api/auth/apple` and `/api/auth/cloudkit` answer `503`; only the
+discovery (test) mode works.
 
 The Postgres → iCloud import is a **one-time** step for the original collection. After it,
 the Postgres table is no longer read or written by Apple accounts; every other user only ever
@@ -224,8 +224,16 @@ uses their own iCloud.
 
 Schema shared by the website and the app: private database, custom zone `Collection`,
 record type `Vinyl` (plus `Wish` for the app's wishlist, ignored by the website), record name `discogs-<id>` (or `vinyl-<uuid>` / `legacy-<id>`), fields
-`title artist year genre coverURL barcode discogsID masterID musicbrainzID discogsRating
-discogsRatingCount notes addedAt legacyID`.
+`title artist year originalYear genre coverURL barcode discogsID masterID musicbrainzID discogsRating
+discogsRatingCount notes addedAt legacyID`. `year` is the pressing's year, `originalYear` the
+album's first release (Discogs master), filled in the background by both clients.
+
+**New field `originalYear`:** import `ios/CloudKit/schema.ckdb` again in CloudKit Console
+(development), then deploy the schema to production before releasing this version.
+
+**Sharing:** the iPhone app shares the whole `Collection` zone (zone-wide `CKShare`, read-only)
+with family and friends; they see it in their own app (shared database). The website does not
+show shared collections.
 
 **Importing the existing collection:** sign in with Apple on the website, open **Réglages →
 Compte → Importer ma collection existante**, and enter the old username and password.
@@ -255,6 +263,8 @@ All endpoints except health and `/api/auth/*` require `Authorization: Bearer <to
 | `POST` | `/api/auth/apple` | `{ identityToken }` from Sign in with Apple → session |
 | `POST` | `/api/auth/cloudkit` | `{ ckWebAuthToken }` from CloudKit JS → session |
 | `GET` | `/api/search/master/:releaseId` | Discogs master id of a release (iCloud clients) |
+| `GET` | `/api/search/details/:id?type=&title=` | Tracklist and original year of an album |
+| `GET` | `/api/import/discogs/:username?list=collection\|wants&page=` | A public Discogs collection or wantlist, 100 per page (nothing stored) |
 | `POST` | `/api/recommendations` | `{ vinyls: [...] }` → recommendations (iCloud accounts) |
 | `GET` | `/api/collection/export` | Legacy collection export for the iCloud import (personal only) |
 

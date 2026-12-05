@@ -119,6 +119,7 @@ function DiscographyRank({ releases: initialReleases, isLoading }) {
       await addToCollection({
         discogs_id: release.id,
         master_id: release.id, // master search results use master IDs directly
+        type: 'master',
         title: release.title,
         artist: release.artist,
         year: release.year,

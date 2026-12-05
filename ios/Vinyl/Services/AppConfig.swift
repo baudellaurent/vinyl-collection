@@ -2,21 +2,12 @@ import Foundation
 import Security
 
 enum AppConfig {
-    private static let apiOverrideKey = "apiBaseURLOverride"
-
     /// The VPS API, e.g. https://example.com/vinyl-collection/api.
-    /// Set at build time (VINYL_API_BASE_URL), can be overridden in Réglages.
+    /// Set at build time (VINYL_API_BASE_URL); no longer editable in the app.
     static var apiBaseURL: URL? {
-        get {
-            let raw = UserDefaults.standard.string(forKey: apiOverrideKey)
-                ?? Bundle.main.object(forInfoDictionaryKey: "VinylAPIBaseURL") as? String
-                ?? ""
-            guard !raw.contains("VOTRE-DOMAINE"), let url = URL(string: raw), url.scheme != nil else { return nil }
-            return url
-        }
-        set {
-            UserDefaults.standard.set(newValue?.absoluteString, forKey: apiOverrideKey)
-        }
+        let raw = Bundle.main.object(forInfoDictionaryKey: "VinylAPIBaseURL") as? String ?? ""
+        guard !raw.contains("VOTRE-DOMAINE"), let url = URL(string: raw), url.scheme != nil else { return nil }
+        return url
     }
 
     static var cloudKitContainer: String {

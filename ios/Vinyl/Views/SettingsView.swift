@@ -1,9 +1,17 @@
 import SwiftUI
 
 struct SettingsView: View {
+    /// Value-based pages, so album links inside them reach the album page.
+    enum Route: Hashable {
+        case importDiscogs, sharedWithMe
+        case sharedCollection(String)
+    }
+
     @Environment(AuthManager.self) private var auth
     @Environment(CollectionStore.self) private var store
     @State private var confirmSignOut = false
+    @State private var sharing = false
+    @State private var sharingError: String?
     @AppStorage("searchCountry") private var country: PressingCountry = .all
     @AppStorage("searchSort") private var sort: DiscogsSort = .relevance
     @AppStorage(ListenService.storageKey) private var listenService: ListenService = .spotify
@@ -36,6 +44,40 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink(value: Route.importDiscogs) {
+                        Label("Importer depuis Discogs", systemImage: "square.and.arrow.down")
+                    }
+                } header: {
+                    Text("Import")
+                } footer: {
+                    Text("Depuis ton profil Discogs public ou le fichier CSV exporté par Discogs.")
+                }
+
+                if auth.mode == .apple {
+                    Section {
+                        Button {
+                            shareCollection()
+                        } label: {
+                            HStack {
+                                Label("Partager ma collection", systemImage: "person.2.badge.plus")
+                                if sharing { Spacer(); ProgressView() }
+                            }
+                        }
+                        .disabled(sharing)
+                        NavigationLink(value: Route.sharedWithMe) {
+                            Label("Collections partagées avec moi", systemImage: "person.2")
+                        }
+                        if let sharingError {
+                            Text(sharingError).font(.footnote).foregroundStyle(.red)
+                        }
+                    } header: {
+                        Text("Famille et amis")
+                    } footer: {
+                        Text("Tes proches voient ta collection et ta liste d’envies dans leur app Vinyl, sans pouvoir les modifier. Tout reste dans iCloud.")
+                    }
+                }
+
+                Section {
                     Picker("Écouter avec", selection: $listenService) {
                         ForEach(ListenService.allCases) { Text($0.name).tag($0) }
                     }
@@ -58,10 +100,6 @@ struct SettingsView: View {
                     Text("Le pays filtre les pressages trouvés sur Discogs. Popularité : les albums que le plus de collectionneurs veulent.")
                 }
 
-                Section("Serveur") {
-                    NavigationLink("Adresse du serveur") { ServerSettingsView() }
-                }
-
                 Section {
                     LabeledContent("Version", value: AppConfig.version)
                     Text("CLHV-Solutions · Données musicales : Discogs")
@@ -74,6 +112,14 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Réglages")
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .importDiscogs: DiscogsImportView()
+                case .sharedWithMe: SharedCollectionsView()
+                case .sharedCollection(let id): SharedCollectionDetailView(id: id)
+                }
+            }
+            .libraryDestinations()
             .confirmationDialog(
                 auth.mode == .apple
                     ? "Ta collection reste dans ton iCloud. La copie sur cet iPhone sera effacée."
@@ -90,38 +136,16 @@ struct SettingsView: View {
     }
 }
 
-/// Where the VPS API lives. Prefilled at build time, editable for tests.
-struct ServerSettingsView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var address = AppConfig.apiBaseURL?.absoluteString ?? ""
-    @State private var error: String?
-
-    var body: some View {
-        Form {
-            Section {
-                TextField("https://exemple.fr/vinyl-collection/api", text: $address)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            } footer: {
-                Text("L’adresse de l’API du site, se terminant par /api.")
-            }
-            if let error {
-                Text(error).foregroundStyle(.red)
-            }
-        }
-        .navigationTitle("Serveur")
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Enregistrer") {
-                    let trimmed = address.trimmingCharacters(in: .whitespaces)
-                    guard let url = URL(string: trimmed), let scheme = url.scheme, ["https", "http"].contains(scheme), url.host != nil else {
-                        error = "Adresse invalide."
-                        return
-                    }
-                    AppConfig.apiBaseURL = url
-                    dismiss()
-                }
+extension SettingsView {
+    private func shareCollection() {
+        sharing = true
+        sharingError = nil
+        Task {
+            defer { sharing = false }
+            do {
+                CollectionSharing.present(try await CollectionSharing.share())
+            } catch {
+                sharingError = CollectionSharing.message(for: error)
             }
         }
     }

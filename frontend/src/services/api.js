@@ -97,22 +97,108 @@ export async function searchQuery(artist = '', album = '', country = '', page = 
   return { ...data, results: markOwned(data.results || []) };
 }
 
-// iCloud: fetch the Discogs master id after adding, as the server does for Postgres
-async function fillMasterId(vinyl) {
-  if (vinyl.master_id || !vinyl.discogs_id || !/^\d+$/.test(String(vinyl.discogs_id))) return;
+/**
+ * Tracklist and original year of an album (Discogs).
+ * @param {string} id Discogs id
+ * @param {{ type?: 'master'|'release', title?: string }} hints
+ */
+export async function getAlbumDetails(id, { type, title } = {}) {
+  const { data } = await api.get(`/search/details/${encodeURIComponent(id)}`, {
+    params: { type: type || undefined, title: title || undefined },
+  });
+  return data;
+}
+
+/** What a vinyl lacks that Discogs' details provide (original year first). */
+function detailsPatch(vinyl, details) {
+  const patch = { original_year: details.original_year || vinyl.year || details.year || null };
+  if (!vinyl.year && details.year) patch.year = details.year;
+  if (!vinyl.master_id && details.master_id) patch.master_id = details.master_id;
+  if (!vinyl.cover_url && details.cover_url) patch.cover_url = details.cover_url;
+  if (!vinyl.genre && details.genre) patch.genre = details.genre;
+  return patch;
+}
+
+/** Save what the details add to an iCloud vinyl (no-op for other sessions). */
+export async function saveDetails(vinyl, details) {
+  if (!isCloudSession() || !vinyl?.id || vinyl.original_year) return null;
+  return cloud.updateVinyl(vinyl.id, detailsPatch(vinyl, details));
+}
+
+// iCloud: fetch the master id and original year after adding
+async function fillDetails(vinyl, type) {
+  if (!vinyl.discogs_id || !/^\d+$/.test(String(vinyl.discogs_id))) return;
   try {
-    const { data } = await api.get(`/search/master/${encodeURIComponent(vinyl.discogs_id)}`);
-    if (data.master_id) await cloud.updateVinyl(vinyl.id, { master_id: data.master_id });
+    const details = await getAlbumDetails(vinyl.discogs_id, { type, title: vinyl.title });
+    await saveDetails(vinyl, details);
   } catch (err) {
-    console.warn('master_id lookup failed:', err.message);
+    console.warn('details lookup failed:', err.message);
   }
+}
+
+const SKIPPED_KEY = 'vinyl_details_skipped';
+
+/**
+ * Fill, one album every few seconds, the original year (and cover, master id…)
+ * of iCloud vinyls that lack it: imported ones, or added before this version.
+ * Stops on the first network or server problem; runs again on the next visit.
+ * @param {() => boolean} isCancelled
+ * @param {(vinyl) => void} onUpdate
+ */
+export async function backfillDetails(isCancelled, onUpdate = () => {}) {
+  if (!isCloudSession()) return;
+  let skipped;
+  try {
+    skipped = new Set(JSON.parse(localStorage.getItem(SKIPPED_KEY) || '[]'));
+  } catch {
+    skipped = new Set();
+  }
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await wait(5000);
+  while (!isCancelled()) {
+    const vinyl = cloud.allVinyls().find((v) => !v.original_year && v.discogs_id
+      && /^\d+$/.test(String(v.discogs_id)) && !skipped.has(v.id));
+    if (!vinyl) return;
+    try {
+      const details = await getAlbumDetails(vinyl.discogs_id, { title: vinyl.title });
+      const updated = await saveDetails(vinyl, details);
+      if (!updated?.original_year) skipped.add(vinyl.id);
+      if (updated) onUpdate(updated);
+    } catch (err) {
+      if (err.status === 429) {
+        await wait(60000);
+        continue;
+      }
+      if (err.status !== 404 && err.status !== 400) return;
+      skipped.add(vinyl.id);
+    }
+    try {
+      localStorage.setItem(SKIPPED_KEY, JSON.stringify([...skipped]));
+    } catch {}
+    await wait(4000);
+  }
+}
+
+/**
+ * One page (100 items) of a public Discogs collection or wantlist.
+ * @param {string} username
+ * @param {'collection'|'wants'} list
+ * @param {number} page
+ */
+export async function getDiscogsList(username, list = 'collection', page = 1) {
+  const { data } = await api.get(`/import/discogs/${encodeURIComponent(username)}`, {
+    params: { list, page },
+    timeout: 30000,
+  });
+  return data;
 }
 
 /** Add a vinyl to the collection. */
 export async function addToCollection(albumData) {
   if (isCloudSession()) {
-    const vinyl = await cloud.addVinyl(albumData);
-    fillMasterId(vinyl); // fire and forget
+    const { type, ...data } = albumData;
+    const vinyl = await cloud.addVinyl(data);
+    fillDetails(vinyl, type); // fire and forget
     invalidateRecommendationsCache();
     return { vinyl };
   }

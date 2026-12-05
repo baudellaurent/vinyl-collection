@@ -15,9 +15,6 @@ function Login() {
   const { login } = useAuth();
   const [config, setConfig] = useState(null);
   const [appleState, setAppleState] = useState('idle'); // idle | loading | ready | verifying | error
-  const [showLegacy, setShowLegacy] = useState(false);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const cancelled = useRef(false);
@@ -64,10 +61,9 @@ function Login() {
         if (cancelled.current) return;
         setConfig(cfg);
         if (cfg.cloudkit) startApple();
-        else if (cfg.legacyPassword) setShowLegacy(true); // iCloud not configured yet: keep the old access
       })
       .catch(() => {
-        if (!cancelled.current) setShowLegacy(true);
+        if (!cancelled.current) setError('Le service est injoignable pour le moment.');
       });
 
     return () => {
@@ -75,24 +71,6 @@ function Login() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const handleLegacy = async (e) => {
-    e.preventDefault();
-    if (!username || !password) {
-      setError('Entre ton identifiant et ton mot de passe.');
-      return;
-    }
-    setIsLoading(true);
-    setError(null);
-    try {
-      const { data } = await api.post('/auth/login', { username, password });
-      login(data.token, data.mode, data.expiresIn);
-    } catch (err) {
-      setError(err.status === 401 ? 'Identifiants incorrects.' : err.message);
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
   const handleTest = async () => {
     setIsLoading(true);
@@ -151,48 +129,6 @@ function Login() {
         <p className="login-hint" style={{ marginTop: 6 }}>
           Mode découverte : 2 h, rien n’est enregistré.
         </p>
-
-        {cloudAvailable && !showLegacy && config?.legacyPassword && (
-          <button type="button" className="login-link" onClick={() => setShowLegacy(true)}>
-            Ancien accès par mot de passe
-          </button>
-        )}
-
-        {showLegacy && (
-          <form onSubmit={handleLegacy} noValidate className="login-legacy">
-            {cloudAvailable && (
-              <p className="login-hint" style={{ marginBottom: 12 }}>
-                Accès historique, conservé le temps de la migration vers iCloud.
-              </p>
-            )}
-            <div className="form-group">
-              <label className="form-label" htmlFor="username">Identifiant</label>
-              <input
-                id="username"
-                type="text"
-                className="form-input"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                autoComplete="username"
-                autoCapitalize="none"
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="password">Mot de passe</label>
-              <input
-                id="password"
-                type="password"
-                className="form-input"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-              />
-            </div>
-            <button type="submit" className="btn btn-primary btn-full" disabled={isLoading}>
-              {isLoading ? 'Connexion…' : 'Entrer'}
-            </button>
-          </form>
-        )}
 
         <p className="login-footer">
           CLHV-Solutions · {BUILD_DATE} · v{VERSION}

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import LegacyImport from '../components/LegacyImport';
+import DiscogsImport from '../components/DiscogsImport';
 import { getAuthConfig } from '../services/cloudkit';
 import { LISTEN_SERVICES } from '../services/listen';
 
@@ -66,13 +67,20 @@ function Settings() {
         description={
           auth?.mode === 'apple'
             ? 'Connecté avec ton compte Apple. Ta collection est stockée dans ton iCloud et synchronisée avec l’app.'
-            : auth?.mode === 'test'
-              ? 'Mode découverte : rien n’est enregistré.'
-              : 'Ancien accès par mot de passe (collection sur le serveur).'
+            : 'Mode découverte : rien n’est enregistré.'
         }
       >
         {auth?.mode === 'apple' && legacyAvailable && <LegacyImport />}
       </SettingRow>
+
+      {auth?.mode === 'apple' && (
+        <SettingRow
+          label="Importer depuis Discogs"
+          description="Copie ta collection Discogs dans ton iCloud, depuis ton profil public ou le fichier CSV exporté par Discogs."
+        >
+          <DiscogsImport />
+        </SettingRow>
+      )}
 
       <SettingRow
         label="Affichage de la collection"

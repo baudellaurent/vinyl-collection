@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import CollectionGrid from '../components/CollectionGrid';
+import CollectionGrid, { COLLECTION_SORTS } from '../components/CollectionGrid';
 import SearchBar from '../components/SearchBar';
-import { getCollection } from '../services/api';
+import { getCollection, backfillDetails } from '../services/api';
 import { useSettings } from '../context/SettingsContext';
 
 function Home() {
-  const { settings } = useSettings();
+  const { settings, updateSetting } = useSettings();
   const [vinyls, setVinyls] = useState([]);
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState('');
@@ -31,6 +31,17 @@ function Home() {
   useEffect(() => {
     fetchCollection(search);
   }, [search, fetchCollection]);
+
+  // Original years (and covers of imported records) arrive in the background
+  useEffect(() => {
+    let cancelled = false;
+    backfillDetails(() => cancelled, (updated) => {
+      setVinyls((prev) => prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v)));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Pick up changes made on another device (iPhone app, other browser)
   // when the user comes back to this tab.
@@ -72,6 +83,20 @@ function Home() {
         </div>
       )}
 
+      {!isLoading && vinyls.length > 1 && (
+        <div className="collection-toolbar">
+          <label htmlFor="collection-sort">Trier par</label>
+          <select
+            id="collection-sort"
+            className="form-input"
+            value={settings.collectionSort || 'artist'}
+            onChange={(e) => updateSetting('collectionSort', e.target.value)}
+          >
+            {COLLECTION_SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+          </select>
+        </div>
+      )}
+
       {isLoading ? (
         <div className="loading" role="status" aria-live="polite">
           <div className="spinner" aria-hidden="true" />
@@ -81,6 +106,7 @@ function Home() {
         <CollectionGrid
           vinyls={vinyls}
           viewMode={settings.viewMode || 'grid'}
+          sortMode={settings.collectionSort || 'artist'}
           emptyMessage={
             search
               ? `Aucun résultat pour "${search}"`

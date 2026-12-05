@@ -7,7 +7,7 @@ const client = axios.create({
   baseURL: BASE_URL,
   headers: {
     'User-Agent': 'VinylCollection/1.0',
-    'Authorization': `Discogs token=${TOKEN}`,
+    ...(TOKEN ? { Authorization: `Discogs token=${TOKEN}` } : {}),
   },
   timeout: 10000,
 });
@@ -18,6 +18,7 @@ const client = axios.create({
 function normalizeRelease(item) {
   return {
     id: String(item.id || ''),
+    type: item.type === 'master' || item.type === 'release' ? item.type : null,
     master_id: item.master_id ? String(item.master_id) : null,
     title: item.title || '',
     artist: Array.isArray(item.artists)
@@ -204,6 +205,8 @@ async function getArtistMasters(artistName, page = 1, sortOrder = 'weighted') {
 
   const releases = results.map((item) => ({
     id: String(item.id || ''),
+    type: 'master',
+    master_id: String(item.id || ''),
     title: item.title || '',
     artist: artistName,
     year: item.year || null,
@@ -265,6 +268,8 @@ async function searchByGenreAndEra(genre, decade = null, popularityTier = 'mains
     const cleanTitle = rawTitle.replace(/^[^-]+ - /i, '').trim() || rawTitle;
     return {
       id: String(item.id || ''),
+      type: 'master',
+      master_id: String(item.id || ''),
       title: cleanTitle,
       artist: extractArtistFromTitle(item.title) || '',
       year: item.year || null,
@@ -279,7 +284,220 @@ async function searchByGenreAndEra(genre, decade = null, popularityTier = 'mains
   return { releases };
 }
 
+// ── Album details: tracklist and original year ──────────────────────────────
+
+const DETAILS_TTL_MS = 24 * 60 * 60 * 1000;
+const DETAILS_MAX = 3000;
+const detailsCache = new Map();
+
+function cached(key) {
+  const hit = detailsCache.get(key);
+  if (!hit) return undefined;
+  if (Date.now() - hit.at > DETAILS_TTL_MS) {
+    detailsCache.delete(key);
+    return undefined;
+  }
+  return hit.value;
+}
+
+function remember(key, value) {
+  if (detailsCache.size >= DETAILS_MAX) detailsCache.delete(detailsCache.keys().next().value);
+  detailsCache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+/** Discogs disambiguates homonyms with a number: "Nirvana (2)". */
+function cleanArtistName(name) {
+  return String(name || '').replace(/\s*\(\d+\)$/, '').replace(/\*$/, '').trim();
+}
+
+function artistsOf(data) {
+  return Array.isArray(data.artists) ? data.artists.map((a) => cleanArtistName(a.name)).join(', ') : '';
+}
+
+function coverOf(data) {
+  const images = Array.isArray(data.images) ? data.images : [];
+  const image = images.find((i) => i.type === 'primary') || images[0];
+  return image?.uri || image?.uri150 || null;
+}
+
+function tracklistOf(data) {
+  return (Array.isArray(data.tracklist) ? data.tracklist : [])
+    .filter((t) => t.title || t.type_ === 'heading')
+    .map((t) => ({
+      position: t.position || '',
+      title: t.title || '',
+      duration: t.duration || '',
+      heading: t.type_ === 'heading',
+    }));
+}
+
+function normalizeTitle(title) {
+  return String(title || '').replace(/^[^-]+ - /, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+async function fetchMaster(id) {
+  const key = `master:${id}`;
+  const hit = cached(key);
+  if (hit !== undefined) return hit;
+  const { data } = await client.get(`/masters/${id}`, { params: { token: TOKEN } });
+  return remember(key, data);
+}
+
+async function fetchRelease(id) {
+  const key = `release:${id}`;
+  const hit = cached(key);
+  if (hit !== undefined) return hit;
+  const { data } = await client.get(`/releases/${id}`, { params: { token: TOKEN } });
+  return remember(key, data);
+}
+
+function masterDetails(master) {
+  return {
+    id: String(master.id),
+    type: 'master',
+    master_id: String(master.id),
+    title: master.title || '',
+    artist: artistsOf(master),
+    year: master.year || null,
+    original_year: master.year || null,
+    genre: Array.isArray(master.genres) ? master.genres[0] : null,
+    cover_url: coverOf(master),
+    tracklist: tracklistOf(master),
+  };
+}
+
+/**
+ * Tracklist and original release year of an album.
+ *
+ * Discogs ids of masters and releases are separate number spaces, and the
+ * clients don't always know which one they hold (albums added from the
+ * discography are masters). With no type, the release is tried first; if the
+ * caller gave the album title and the release does not match it, the master
+ * with that id is tried as well.
+ *
+ * @param {string} id
+ * @param {'master'|'release'|undefined} type
+ * @param {string} [titleHint]
+ */
+async function getDetails(id, type, titleHint = '') {
+  if (type === 'master') return masterDetails(await fetchMaster(id));
+
+  let release = null;
+  try {
+    release = await fetchRelease(id);
+  } catch (err) {
+    if (type === 'release' || err.response?.status !== 404) throw err;
+  }
+
+  const hint = normalizeTitle(titleHint);
+  if (type !== 'release' && (!release || (hint && normalizeTitle(release.title) !== hint))) {
+    try {
+      const master = await fetchMaster(id);
+      if (!release || normalizeTitle(master.title) === hint) return masterDetails(master);
+    } catch (err) {
+      if (!release) throw err;
+    }
+  }
+
+  let originalYear = release.year || null;
+  let tracklist = tracklistOf(release);
+  if (release.master_id) {
+    try {
+      const master = await fetchMaster(release.master_id);
+      if (master.year && (!originalYear || master.year < originalYear)) originalYear = master.year;
+      if (!tracklist.length) tracklist = tracklistOf(master);
+    } catch {
+      // the release's own year stands in
+    }
+  }
+
+  return {
+    id: String(release.id),
+    type: 'release',
+    master_id: release.master_id ? String(release.master_id) : null,
+    title: release.title || '',
+    artist: artistsOf(release),
+    year: release.year || null,
+    original_year: originalYear,
+    genre: Array.isArray(release.genres) ? release.genres[0] : null,
+    cover_url: coverOf(release),
+    country: release.country || null,
+    tracklist,
+  };
+}
+
+// ── A user's Discogs collection and wantlist (import) ───────────────────────
+
+function importItem(entry) {
+  const info = entry.basic_information || {};
+  const formats = Array.isArray(info.formats) ? info.formats : [];
+  const notes = (Array.isArray(entry.notes) ? entry.notes : [])
+    .map((n) => String(n.value || '').trim())
+    .filter(Boolean)
+    .join(' · ');
+  return {
+    id: String(info.id || entry.id || ''),
+    type: 'release',
+    master_id: info.master_id ? String(info.master_id) : null,
+    title: info.title || '',
+    artist: artistsOf(info),
+    year: info.year || null,
+    genre: Array.isArray(info.genres) ? info.genres[0] : null,
+    cover_url: info.cover_image || info.thumb || null,
+    formats: formats.map((f) => f.name).join(', ') || null,
+    vinyl: formats.length === 0 || formats.some((f) => f.name === 'Vinyl'),
+    added_at: entry.date_added || null,
+    notes: notes || null,
+  };
+}
+
+/**
+ * One page (100 items) of a Discogs user's collection or wantlist.
+ * Only works for collections the user made public on Discogs.
+ * @param {string} username
+ * @param {'collection'|'wants'} list
+ * @param {number} page
+ */
+async function getUserList(username, list = 'collection', page = 1) {
+  const user = encodeURIComponent(username);
+  const path = list === 'wants'
+    ? `/users/${user}/wants`
+    : `/users/${user}/collection/folders/0/releases`;
+  try {
+    const { data } = await client.get(path, {
+      params: { per_page: 100, page, sort: 'added', sort_order: 'desc', token: TOKEN },
+    });
+    const items = (list === 'wants' ? data.wants : data.releases) || [];
+    const pagination = data.pagination || {};
+    return {
+      items: items.map(importItem),
+      page: pagination.page || page,
+      pages: pagination.pages || 1,
+      total: pagination.items ?? items.length,
+    };
+  } catch (err) {
+    const status = err.response?.status;
+    if (status === 404) {
+      const e = new Error('Utilisateur Discogs introuvable.');
+      e.status = 404;
+      throw e;
+    }
+    if (status === 401 || status === 403) {
+      const e = new Error(list === 'wants'
+        ? 'Cette liste d’envies est privée sur Discogs.'
+        : 'Cette collection est privée sur Discogs. Rends-la publique dans les réglages Discogs, ou importe le fichier CSV.');
+      e.status = 403;
+      throw e;
+    }
+    throw err;
+  }
+}
+
 module.exports = {
+  getDetails,
+  getUserList,
+  cleanArtistName,
   searchByBarcode,
   searchByArtistAlbum,
   searchArtistId,
