@@ -20,6 +20,12 @@ Le site et l'app doivent viser le même environnement, sinon ils ne voient pas l
 4. Sur le site : se reconnecter avec Apple, puis **Réglages → Compte → Importer ma collection
    existante** (les données Development ne passent pas en Production).
 
+**Partage de la collection** (« Famille et amis ») : il lui faut le type d'enregistrement
+système `cloudkit.share`, qu'iCloud ne crée tout seul qu'en Development. Une fois :
+lancer l'app depuis Xcode sur un iPhone (Development), Réglages → Partager ma collection
+(la feuille d'Apple doit s'ouvrir), puis CloudKit Console → **Deploy Schema Changes…** vers
+Production (il apparaît dans la liste). Sans ça, en TestFlight : « Aucun lien n'a pu être créé ».
+
 Après ça, l'app lancée depuis Xcode verra une base vide (Development) : c'est normal,
 la vraie collection est maintenant dans la version TestFlight.
 

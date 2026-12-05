@@ -26,15 +26,22 @@ enum CollectionSharing {
         let share = CKShare(recordZoneID: Vinyl.zoneID)
         share[CKShare.SystemFieldKey.title] = "Ma collection de vinyles" as CKRecordValue
         share.publicPermission = .none
+        // A refused save is reported per record, not thrown: surface it, or
+        // Apple's sheet opens on an unsaved share and only says no link could be made.
         let (saved, _) = try await database.modifyRecords(saving: [share], deleting: [])
-        if case .success(let record)? = saved[share.recordID], let savedShare = record as? CKShare {
-            return savedShare
+        switch saved[share.recordID] {
+        case .success(let record)?:
+            return record as? CKShare ?? share
+        case .failure(let error)?:
+            throw error
+        case nil:
+            throw CKError(.internalError)
         }
-        return share
     }
 
     /// Apple's sharing sheet: invite people, see who joined, stop sharing.
     static func present(_ share: CKShare) {
+        guard share.url != nil else { return }
         let controller = UICloudSharingController(share: share, container: container)
         controller.availablePermissions = [.allowReadOnly, .allowPrivate]
         controller.delegate = delegate
@@ -47,7 +54,13 @@ enum CollectionSharing {
         case .notAuthenticated: return "Connecte-toi à iCloud dans les Réglages de l’iPhone."
         case .networkFailure, .networkUnavailable: return "Pas de connexion internet."
         case .zoneNotFound: return "Ta collection n’est pas encore dans iCloud : synchronise-la d’abord."
-        default: return ck.localizedDescription
+        default:
+            // Production schema without the share type (see TESTFLIGHT.md)
+            if ck.localizedDescription.localizedCaseInsensitiveContains("cloudkit.share")
+                || ck.code == .serverRejectedRequest || ck.code == .invalidArguments {
+                return "Le partage n’est pas encore activé dans la base iCloud de l’app. (\(ck.localizedDescription))"
+            }
+            return ck.localizedDescription
         }
     }
 
