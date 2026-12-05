@@ -63,9 +63,9 @@ struct Wish: Identifiable, Codable, Hashable {
         systemFields = Vinyl.encodeSystemFields(of: record)
     }
 
-    func makeRecord() -> CKRecord {
+    func makeRecord(in zoneID: CKRecordZone.ID = Vinyl.zoneID) -> CKRecord {
         let record = systemFields.flatMap(Vinyl.decodeRecord(from:))
-            ?? CKRecord(recordType: Self.recordType, recordID: recordID)
+            ?? CKRecord(recordType: Self.recordType, recordID: CKRecord.ID(recordName: id, zoneID: zoneID))
         record["title"] = title as NSString
         record["artist"] = artist as NSString
         record["year"] = year.map { NSNumber(value: $0) }

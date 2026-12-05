@@ -77,9 +77,11 @@ extension Vinyl {
         systemFields = Self.encodeSystemFields(of: record)
     }
 
-    func makeRecord() -> CKRecord {
+    /// `zoneID`: the zone the record goes to when it is new (the user's own
+    /// collection, or one shared with them they may edit).
+    func makeRecord(in zoneID: CKRecordZone.ID = Vinyl.zoneID) -> CKRecord {
         let record = systemFields.flatMap(Self.decodeRecord(from:))
-            ?? CKRecord(recordType: Self.recordType, recordID: recordID)
+            ?? CKRecord(recordType: Self.recordType, recordID: CKRecord.ID(recordName: id, zoneID: zoneID))
         record["title"] = title as NSString
         record["artist"] = artist as NSString
         record["year"] = year.map { NSNumber(value: $0) }

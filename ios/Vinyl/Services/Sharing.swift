@@ -5,8 +5,10 @@ import UIKit
 /// Sharing the collection with family and friends through iCloud.
 ///
 /// The whole "Collection" zone is shared (zone-wide CKShare): the vinyls and
-/// the wishlist, read-only, handy for gift ideas. People invited open the
-/// link on their iPhone, Vinyl accepts it and shows the collection in
+/// the wishlist. Per person, the owner chooses in Apple's sheet: view only
+/// (handy for gift ideas) or edit, for a household sharing one collection
+/// (co-owner: they can make it their working collection). People invited open
+/// the link on their iPhone, Vinyl accepts it and shows the collection in
 /// Réglages → Collections partagées avec moi. Nothing goes through the VPS.
 @MainActor
 enum CollectionSharing {
@@ -43,7 +45,7 @@ enum CollectionSharing {
     static func present(_ share: CKShare) {
         guard share.url != nil else { return }
         let controller = UICloudSharingController(share: share, container: container)
-        controller.availablePermissions = [.allowReadOnly, .allowPrivate]
+        controller.availablePermissions = [.allowReadOnly, .allowReadWrite, .allowPrivate]
         controller.delegate = delegate
         topViewController()?.present(controller, animated: true)
     }
@@ -93,6 +95,12 @@ struct SharedCollection: Identifiable, Hashable {
     var ownerName: String
     var vinyls: [Vinyl]
     var wishes: [Wish]
+    /// The owner lets this user edit it (co-owner).
+    var canEdit: Bool
+
+    var asActive: ActiveSharedCollection {
+        ActiveSharedCollection(ownerName: zoneID.ownerName, displayName: ownerName)
+    }
 }
 
 /// Collections shared with this user (iCloud shared database), read-only.
@@ -106,6 +114,8 @@ final class SharedCollections {
     var errorMessage: String?
     /// Set when an invitation was just accepted, to greet the user.
     var justAccepted: String?
+    /// The invitation lets the user edit the collection (co-owner).
+    var justAcceptedCanEdit = false
 
     private var database: CKDatabase { CollectionSharing.container.sharedCloudDatabase }
 
@@ -115,6 +125,7 @@ final class SharedCollections {
     func accept(_ metadata: CKShare.Metadata) async {
         do {
             _ = try await CKContainer(identifier: metadata.containerIdentifier).accept(metadata)
+            justAcceptedCanEdit = metadata.participantPermission == .readWrite
             justAccepted = Self.name(of: metadata.share.owner.userIdentity) ?? "Une collection"
             await refresh()
         } catch {
@@ -167,7 +178,8 @@ final class SharedCollections {
             return order != .orderedSame ? order == .orderedAscending : ($0.sortYear ?? 9999) < ($1.sortYear ?? 9999)
         }
         let wishes = records.compactMap(Wish.init(record:)).sorted { $0.addedAt > $1.addedAt }
-        return SharedCollection(zoneID: zoneID, ownerName: owner, vinyls: vinyls, wishes: wishes)
+        let canEdit = share?.currentUserParticipant?.permission == .readWrite
+        return SharedCollection(zoneID: zoneID, ownerName: owner, vinyls: vinyls, wishes: wishes, canEdit: canEdit)
     }
 
     private static func name(of identity: CKUserIdentity) -> String? {

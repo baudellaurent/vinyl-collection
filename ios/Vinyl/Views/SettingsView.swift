@@ -36,6 +36,9 @@ struct SettingsView: View {
                 if auth.mode == .apple {
                     Section("iCloud") {
                         Label(store.syncStatus.label, systemImage: store.syncStatus.systemImage)
+                        if let active = store.activeShared {
+                            LabeledContent("Collection utilisée", value: active.displayName)
+                        }
                         LabeledContent("Vinyles", value: "\(store.vinyls.count)")
                         Button("Synchroniser maintenant") {
                             Task { await store.syncNow() }
@@ -73,7 +76,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Famille et amis")
                     } footer: {
-                        Text("Tes proches voient ta collection et ta liste d’envies dans leur app Vinyl, sans pouvoir les modifier. Tout reste dans iCloud.")
+                        Text("Pour chaque proche, tu choisis : voir ta collection et tes envies, ou les modifier avec toi (collection commune du foyer). Tout reste dans ton iCloud.")
                     }
                 }
 
