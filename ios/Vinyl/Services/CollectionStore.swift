@@ -43,9 +43,21 @@ enum SyncStatus: Equatable {
     }
 }
 
+/// A collection someone shared with the user that they may edit, used as
+/// their working collection (co-owner). The records stay in the owner's iCloud.
+struct ActiveSharedCollection: Codable, Equatable {
+    /// iCloud name of the owner, which identifies their zone.
+    var ownerName: String
+    var displayName: String
+
+    var zoneID: CKRecordZone.ID { CKRecordZone.ID(zoneName: Vinyl.zoneID.zoneName, ownerName: ownerName) }
+}
+
 /// The collection on this device: a local copy, kept in sync with iCloud for
 /// Apple accounts. Views read `vinyls`; every change is saved locally first,
-/// then sent to iCloud by `CloudSync`.
+/// then sent to iCloud by `CloudSync`. It is the user's own collection, or a
+/// shared one they co-own (`activeShared`): scanning, adding, the wishlist all
+/// go to that one.
 @MainActor
 @Observable
 final class CollectionStore {
@@ -53,11 +65,15 @@ final class CollectionStore {
     private(set) var wishes: [Wish] = []
     private(set) var syncStatus: SyncStatus = .localOnly
     private(set) var isLoaded = false
+    /// nil: the user's own collection.
+    private(set) var activeShared: ActiveSharedCollection?
 
     @ObservationIgnored private var byID: [String: Vinyl] = [:]
     @ObservationIgnored private var wishByID: [String: Wish] = [:]
     @ObservationIgnored private var cloud: CloudSync?
     @ObservationIgnored private var directory: URL?
+    @ObservationIgnored private var scopeDirectory: URL?
+    @ObservationIgnored private var scope: AuthManager.Mode?
     /// Called after each save (widget snapshot).
     @ObservationIgnored var onPersist: (([Vinyl]) -> Void)?
 
@@ -67,7 +83,55 @@ final class CollectionStore {
     /// from the discovery-mode one.
     func activate(scope: AuthManager.Mode) {
         deactivate()
-        let dir = Self.baseDirectory.appendingPathComponent(scope.rawValue, isDirectory: true)
+        self.scope = scope
+        scopeDirectory = Self.baseDirectory.appendingPathComponent(scope.rawValue, isDirectory: true)
+        activeShared = scope == .apple ? Self.storedActiveShared() : nil
+        open()
+    }
+
+    /// Work on a shared collection the user may edit, or on their own (nil).
+    func use(_ shared: ActiveSharedCollection?) {
+        guard scope == .apple, shared?.ownerName != activeShared?.ownerName else { return }
+        closeCollection()
+        activeShared = shared
+        Self.storeActiveShared(shared)
+        open()
+    }
+
+    /// The shared collection in use is no longer reachable (sharing stopped,
+    /// or the user left it): back to their own collection.
+    func sharedCollectionGone() {
+        guard let gone = activeShared else { return }
+        let stale = directory
+        // Called from inside the sync engine's callback: let it return before
+        // that engine is released.
+        Task { @MainActor in
+            guard self.activeShared?.ownerName == gone.ownerName else { return }
+            self.use(nil)
+            if let stale { try? FileManager.default.removeItem(at: stale) }
+            self.syncStatus = .failed("La collection de \(gone.displayName) n’est plus partagée avec toi.")
+        }
+    }
+
+    /// Copy someone's collection into the user's own (a snapshot: later
+    /// changes on either side are not carried over). Only while the user's
+    /// own collection is the one in use.
+    func copyToOwnCollection(_ list: [Vinyl]) -> (imported: Int, skipped: Int)? {
+        guard activeShared == nil else { return nil }
+        return importVinyls(list.map { vinyl in
+            var copy = vinyl
+            copy.systemFields = nil // a new record in the user's own zone
+            return copy
+        })
+    }
+
+    private func open() {
+        guard let scope, let scopeDirectory else { return }
+        var dir = scopeDirectory
+        if let activeShared {
+            let safe = activeShared.ownerName.filter { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }
+            dir = dir.appendingPathComponent("shared", isDirectory: true).appendingPathComponent(safe, isDirectory: true)
+        }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         directory = dir
         load()
@@ -77,14 +141,26 @@ final class CollectionStore {
             syncStatus = .localOnly
         case .apple:
             syncStatus = .idle
-            cloud = CloudSync(containerID: AppConfig.cloudKitContainer, store: self, directory: dir)
+            cloud = CloudSync(containerID: AppConfig.cloudKitContainer, store: self, directory: dir,
+                              sharedZone: activeShared?.zoneID)
         }
+        onPersist?(vinyls)
     }
 
-    /// Close the session; `wipe` also deletes the local copy (sign out).
+    /// Close the session; `wipe` also deletes the local copies (sign out).
     func deactivate(wipe: Bool = false) {
+        closeCollection()
+        if wipe {
+            if let scopeDirectory { try? FileManager.default.removeItem(at: scopeDirectory) }
+            Self.storeActiveShared(nil)
+        }
+        scopeDirectory = nil
+        scope = nil
+        activeShared = nil
+    }
+
+    private func closeCollection() {
         cloud = nil
-        if wipe, let directory { try? FileManager.default.removeItem(at: directory) }
         directory = nil
         byID = [:]
         wishByID = [:]
@@ -92,6 +168,10 @@ final class CollectionStore {
         wishes = []
         isLoaded = false
     }
+
+    private var zoneID: CKRecordZone.ID { activeShared?.zoneID ?? Vinyl.zoneID }
+
+    private func recordID(_ name: String) -> CKRecord.ID { CKRecord.ID(recordName: name, zoneID: zoneID) }
 
     func syncNow() async {
         await cloud?.syncNow()
@@ -129,8 +209,8 @@ final class CollectionStore {
         for wish in fulfilled { wishByID[wish.id] = nil }
         refreshList()
         persist()
-        cloud?.enqueueSave([vinyl.recordID])
-        if !fulfilled.isEmpty { cloud?.enqueueDelete(fulfilled.map(\.recordID)) }
+        cloud?.enqueueSave([recordID(vinyl.id)])
+        if !fulfilled.isEmpty { cloud?.enqueueDelete(fulfilled.map { recordID($0.id) }) }
         return vinyl
     }
 
@@ -153,8 +233,8 @@ final class CollectionStore {
         for wish in fulfilled { wishByID[wish.id] = nil }
         refreshList()
         persist()
-        cloud?.enqueueSave(added.map(\.recordID))
-        if !fulfilled.isEmpty { cloud?.enqueueDelete(fulfilled.map(\.recordID)) }
+        cloud?.enqueueSave(added.map { recordID($0.id) })
+        if !fulfilled.isEmpty { cloud?.enqueueDelete(fulfilled.map { recordID($0.id) }) }
         return (added.count, skipped)
     }
 
@@ -170,7 +250,7 @@ final class CollectionStore {
         guard !added.isEmpty else { return 0 }
         refreshList()
         persist()
-        cloud?.enqueueSave(added.map(\.recordID))
+        cloud?.enqueueSave(added.map { recordID($0.id) })
         return added.count
     }
 
@@ -186,28 +266,28 @@ final class CollectionStore {
         wishByID[wish.id] = wish
         refreshList()
         persist()
-        cloud?.enqueueSave([wish.recordID])
+        cloud?.enqueueSave([recordID(wish.id)])
     }
 
     func removeWish(_ wish: Wish) {
         wishByID[wish.id] = nil
         refreshList()
         persist()
-        cloud?.enqueueDelete([wish.recordID])
+        cloud?.enqueueDelete([recordID(wish.id)])
     }
 
     func update(_ vinyl: Vinyl) {
         guard byID[vinyl.id] != nil else { return }
         upsertLocal(vinyl)
         persist()
-        cloud?.enqueueSave([vinyl.recordID])
+        cloud?.enqueueSave([recordID(vinyl.id)])
     }
 
     func remove(_ vinyl: Vinyl) {
         byID[vinyl.id] = nil
         refreshList()
         persist()
-        cloud?.enqueueDelete([vinyl.recordID])
+        cloud?.enqueueDelete([recordID(vinyl.id)])
     }
 
     private func duplicate(of vinyl: Vinyl) -> Vinyl? {
@@ -274,9 +354,9 @@ final class CollectionStore {
         var result: [CKRecord.ID: CKRecord] = [:]
         for id in ids {
             if let vinyl = byID[id.recordName] {
-                result[id] = vinyl.makeRecord()
+                result[id] = vinyl.makeRecord(in: zoneID)
             } else if let wish = wishByID[id.recordName] {
-                result[id] = wish.makeRecord()
+                result[id] = wish.makeRecord(in: zoneID)
             }
         }
         return result
@@ -340,9 +420,29 @@ final class CollectionStore {
     /// (Siri and Shortcuts run without the app's screens).
     nonisolated static func storedVinyls() -> [Vinyl] {
         guard let raw = UserDefaults.standard.string(forKey: "sessionMode") else { return [] }
-        let url = baseDirectory.appendingPathComponent(raw, isDirectory: true).appendingPathComponent("collection.json")
+        var dir = baseDirectory.appendingPathComponent(raw, isDirectory: true)
+        if raw == AuthManager.Mode.apple.rawValue, let shared = storedActiveShared() {
+            let safe = shared.ownerName.filter { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }
+            dir = dir.appendingPathComponent("shared", isDirectory: true).appendingPathComponent(safe, isDirectory: true)
+        }
+        let url = dir.appendingPathComponent("collection.json")
         guard let data = try? Data(contentsOf: url) else { return [] }
         return (try? JSONDecoder().decode([Vinyl].self, from: data)) ?? []
+    }
+
+    nonisolated private static let activeSharedKey = "activeSharedCollection"
+
+    nonisolated private static func storedActiveShared() -> ActiveSharedCollection? {
+        UserDefaults.standard.data(forKey: activeSharedKey)
+            .flatMap { try? JSONDecoder().decode(ActiveSharedCollection.self, from: $0) }
+    }
+
+    nonisolated private static func storeActiveShared(_ value: ActiveSharedCollection?) {
+        if let value, let data = try? JSONEncoder().encode(value) {
+            UserDefaults.standard.set(data, forKey: activeSharedKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: activeSharedKey)
+        }
     }
 
     nonisolated private static var baseDirectory: URL {

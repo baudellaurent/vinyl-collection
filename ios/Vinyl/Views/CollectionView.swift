@@ -27,6 +27,7 @@ struct CollectionView: View {
 
     @Environment(CollectionStore.self) private var store
     @Binding var selectedTab: AppTab
+    @State private var shared = SharedCollections.shared
     @State private var query = ""
     @State private var genre: String?
     @State private var showSyncInfo = false
@@ -77,7 +78,8 @@ struct CollectionView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Ma collection")
+                .navigationTitle(store.activeShared.map { "Collection de \($0.displayName)" } ?? "Ma collection")
+                .toolbarTitleMenu { collectionMenu }
                 .searchable(text: $query, prompt: "Artiste ou titre")
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -96,6 +98,7 @@ struct CollectionView: View {
                     }
                 }
                 .refreshable { await store.syncNow() }
+                .task { await checkSharedCollections() }
                 .alert(store.syncStatus.label, isPresented: $showSyncInfo) {
                     Button("Synchroniser maintenant") { Task { await store.syncNow() } }
                     Button("OK", role: .cancel) {}
@@ -108,6 +111,35 @@ struct CollectionView: View {
                     }
                 }
         }
+    }
+
+    private var editableShared: [SharedCollection] { shared.collections.filter(\.canEdit) }
+
+    /// Tap the title: switch between the user's own collection and the ones
+    /// shared with them that they co-own.
+    @ViewBuilder
+    private var collectionMenu: some View {
+        if !editableShared.isEmpty || store.activeShared != nil {
+            Button { store.use(nil) } label: {
+                Label("Ma collection", systemImage: store.activeShared == nil ? "checkmark" : "person")
+            }
+            ForEach(editableShared) { collection in
+                Button { store.use(collection.asActive) } label: {
+                    Label("Collection de \(collection.ownerName)",
+                          systemImage: store.activeShared?.ownerName == collection.zoneID.ownerName ? "checkmark" : "person.2")
+                }
+            }
+        }
+    }
+
+    /// Lists the collections shared with the user, and drops the one in use
+    /// if its owner stopped sharing it or no longer lets this user edit it.
+    private func checkSharedCollections() async {
+        guard store.syncStatus != .localOnly else { return }
+        await shared.refresh()
+        guard let active = store.activeShared, shared.errorMessage == nil else { return }
+        let current = shared.collections.first { $0.zoneID.ownerName == active.ownerName }
+        if current?.canEdit != true { store.sharedCollectionGone() }
     }
 
     @ViewBuilder

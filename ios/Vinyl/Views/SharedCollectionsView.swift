@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Réglages → Collections partagées avec moi.
 struct SharedCollectionsView: View {
+    @Environment(CollectionStore.self) private var store
     @State private var shared = SharedCollections.shared
 
     var body: some View {
@@ -14,7 +15,8 @@ struct SharedCollectionsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(collection.ownerName).font(.headline)
                             Text("\(collection.vinyls.count) vinyle\(collection.vinyls.count > 1 ? "s" : "")"
-                                 + (collection.wishes.isEmpty ? "" : " · \(collection.wishes.count) envie\(collection.wishes.count > 1 ? "s" : "")"))
+                                 + (collection.wishes.isEmpty ? "" : " · \(collection.wishes.count) envie\(collection.wishes.count > 1 ? "s" : "")")
+                                 + (collection.canEdit ? " · modifiable" : ""))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -22,6 +24,7 @@ struct SharedCollectionsView: View {
                 }
                 .swipeActions {
                     Button(role: .destructive) {
+                        if store.activeShared?.ownerName == collection.zoneID.ownerName { store.use(nil) }
                         Task { await shared.leave(collection) }
                     } label: {
                         Label("Ne plus voir", systemImage: "person.crop.circle.badge.minus")
@@ -52,8 +55,10 @@ struct SharedCollectionsView: View {
 /// Someone else's collection, read-only, with their wishlist for gift ideas.
 struct SharedCollectionDetailView: View {
     let id: String
+    @Environment(CollectionStore.self) private var store
     @State private var shared = SharedCollections.shared
     @State private var showWishes = false
+    @State private var copyResult: String?
 
     var body: some View {
         if let collection = shared.collection(id: id) {
@@ -84,8 +89,44 @@ struct SharedCollectionDetailView: View {
             }
             .navigationTitle(collection.ownerName)
             .refreshable { await shared.refresh() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { actions(collection) }
+            }
+            .alert("Copie terminée", isPresented: Binding(get: { copyResult != nil }, set: { if !$0 { copyResult = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(copyResult ?? "")
+            }
         } else {
             ContentUnavailableView("Collection introuvable", systemImage: "person.crop.circle.badge.xmark")
+        }
+    }
+
+    private func actions(_ collection: SharedCollection) -> some View {
+        let inUse = store.activeShared?.ownerName == collection.zoneID.ownerName
+        return Menu {
+            if collection.canEdit {
+                if inUse {
+                    Button { store.use(nil) } label: {
+                        Label("Revenir à ma collection", systemImage: "person")
+                    }
+                } else {
+                    Button { store.use(collection.asActive) } label: {
+                        Label("Utiliser comme collection principale", systemImage: "person.2")
+                    }
+                }
+            }
+            Button {
+                if let result = store.copyToOwnCollection(collection.vinyls) {
+                    copyResult = "\(result.imported) vinyle\(result.imported > 1 ? "s" : "") copié\(result.imported > 1 ? "s" : "") dans ta collection"
+                        + (result.skipped > 0 ? ", \(result.skipped) déjà présent\(result.skipped > 1 ? "s" : "")." : ".")
+                }
+            } label: {
+                Label("Copier dans ma collection", systemImage: "square.on.square")
+            }
+            .disabled(store.activeShared != nil)
+        } label: {
+            Image(systemName: "ellipsis.circle").accessibilityLabel("Options")
         }
     }
 

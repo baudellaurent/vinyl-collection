@@ -1,31 +1,41 @@
 import CloudKit
 import Foundation
 
-/// Keeps the local collection in step with the user's iCloud private database,
-/// using CKSyncEngine (fetches, sends, retries and push notifications are
-/// handled by the system). The website reads and writes the same records.
+/// Keeps the local collection in step with iCloud, using CKSyncEngine
+/// (fetches, sends, retries and push notifications are handled by the
+/// system). The user's own collection lives in their private database, where
+/// the website reads and writes the same records; a collection someone shares
+/// with them as co-owner lives in their shared database, in the owner's zone.
 final class CloudSync: CKSyncEngineDelegate {
     private let container: CKContainer
+    /// The zone synced: the user's "Collection" zone, or the owner's when shared.
+    private let zoneID: CKRecordZone.ID
+    private let isShared: Bool
     /// Set once in init, only read afterwards (on the main actor).
     nonisolated(unsafe) private weak var store: CollectionStore?
     private let stateURL: URL
     private var engine: CKSyncEngine?
 
-    init(containerID: String, store: CollectionStore, directory: URL) {
+    init(containerID: String, store: CollectionStore, directory: URL, sharedZone: CKRecordZone.ID? = nil) {
         container = CKContainer(identifier: containerID)
         self.store = store
+        zoneID = sharedZone ?? Vinyl.zoneID
+        isShared = sharedZone != nil
         stateURL = directory.appendingPathComponent("sync-state.json")
 
         var configuration = CKSyncEngine.Configuration(
-            database: container.privateCloudDatabase,
+            database: isShared ? container.sharedCloudDatabase : container.privateCloudDatabase,
             stateSerialization: Self.loadState(from: stateURL),
             delegate: self
         )
         configuration.automaticallySync = true
         let engine = CKSyncEngine(configuration)
         self.engine = engine
-        // Idempotent: makes sure the "Collection" zone exists before the first save
-        engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: Vinyl.zoneID))])
+        // Idempotent: makes sure the "Collection" zone exists before the first
+        // save. A shared zone belongs to its owner: never create it.
+        if !isShared {
+            engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: Vinyl.zoneID))])
+        }
 
         Task {
             // Fetch what is already in iCloud (records added by the website or
@@ -75,13 +85,15 @@ final class CloudSync: CKSyncEngineDelegate {
             }
 
         case .fetchedDatabaseChanges(let changes):
-            if changes.deletions.contains(where: { $0.zoneID == Vinyl.zoneID }) {
-                await store?.applyZoneDeleted()
+            if changes.deletions.contains(where: { $0.zoneID == zoneID }) {
+                // Shared: the owner stopped sharing, or this user left
+                if isShared { await store?.sharedCollectionGone() } else { await store?.applyZoneDeleted() }
             }
 
         case .fetchedRecordZoneChanges(let changes):
-            let records = changes.modifications.map(\.record)
-            let deletions = changes.deletions.map(\.recordID.recordName)
+            // The shared database holds every collection shared with the user: keep ours
+            let records = changes.modifications.map(\.record).filter { $0.recordID.zoneID == zoneID }
+            let deletions = changes.deletions.map(\.recordID).filter { $0.zoneID == zoneID }.map(\.recordName)
             await store?.applyRemote(records: records, deletions: deletions)
 
         case .sentRecordZoneChanges(let sent):
@@ -96,9 +108,14 @@ final class CloudSync: CKSyncEngineDelegate {
                     if let server = failure.error.serverRecord {
                         await store?.applyRemote(records: [server], deletions: [])
                     }
+                case .zoneNotFound where isShared:
+                    await store?.sharedCollectionGone()
+                    return
                 case .zoneNotFound:
                     zoneMissing = true
                     resend.append(id)
+                case .permissionFailure:
+                    await setStatus(.failed("Tu peux voir cette collection, mais pas la modifier."))
                 case .unknownItem:
                     // Deleted on the server meanwhile: save it again as a new record
                     await store?.clearSystemFields(id.recordName)
@@ -113,7 +130,7 @@ final class CloudSync: CKSyncEngineDelegate {
                 }
             }
             if zoneMissing {
-                syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: Vinyl.zoneID))])
+                syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))])
             }
             if !resend.isEmpty {
                 syncEngine.state.add(pendingRecordZoneChanges: resend.map { .saveRecord($0) })
