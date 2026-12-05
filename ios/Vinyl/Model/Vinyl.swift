@@ -10,7 +10,10 @@ struct Vinyl: Identifiable, Codable, Hashable {
     var id: String
     var title: String
     var artist: String
+    /// Year of the pressing (Discogs release).
     var year: Int?
+    /// Year the album first came out (Discogs master), filled in the background.
+    var originalYear: Int?
     var genre: String?
     var coverURL: URL?
     var barcode: String?
@@ -38,6 +41,9 @@ struct Vinyl: Identifiable, Codable, Hashable {
 
     var recordID: CKRecord.ID { CKRecord.ID(recordName: id, zoneID: Self.zoneID) }
 
+    /// The album's first release year when known, else the pressing's.
+    var sortYear: Int? { originalYear ?? year }
+
     /// First letter used to group the collection by artist.
     var artistInitial: String {
         let cleaned = artist.trimmingCharacters(in: .whitespaces)
@@ -56,6 +62,7 @@ extension Vinyl {
         title = record["title"] as? String ?? ""
         artist = record["artist"] as? String ?? ""
         year = (record["year"] as? NSNumber)?.intValue
+        originalYear = (record["originalYear"] as? NSNumber)?.intValue
         genre = record["genre"] as? String
         coverURL = (record["coverURL"] as? String).flatMap(URL.init(string:))
         barcode = record["barcode"] as? String
@@ -76,6 +83,7 @@ extension Vinyl {
         record["title"] = title as NSString
         record["artist"] = artist as NSString
         record["year"] = year.map { NSNumber(value: $0) }
+        record["originalYear"] = originalYear.map { NSNumber(value: $0) }
         record["genre"] = genre.map { $0 as NSString }
         record["coverURL"] = coverURL.map { $0.absoluteString as NSString }
         record["barcode"] = barcode.map { $0 as NSString }

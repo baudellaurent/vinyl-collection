@@ -22,6 +22,7 @@ DEFINE SCHEMA
         title               STRING,
         artist              STRING,
         year                INT64,
+        originalYear        INT64,
         genre               STRING,
         coverURL            STRING,
         barcode             STRING,

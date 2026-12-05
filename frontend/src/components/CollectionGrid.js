@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AlbumCard from './AlbumCard';
 
@@ -43,10 +43,64 @@ function groupByLetter(vinyls) {
     if (!groups[key]) groups[key] = [];
     groups[key].push(v);
   });
+  return Object.keys(groups).sort().map((key) => ({ key, label: key, items: groups[key] }));
+}
+
+const UNKNOWN_YEAR = '?';
+
+/** Decades, oldest first; within one, by year then artist. */
+function groupByDecade(vinyls, yearOf) {
+  const groups = {};
+  vinyls.forEach((v) => {
+    const year = yearOf(v);
+    const key = year ? String(Math.floor(year / 10) * 10) : UNKNOWN_YEAR;
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(v);
+  });
+  return Object.keys(groups)
+    .sort((a, b) => (a === UNKNOWN_YEAR ? 1 : b === UNKNOWN_YEAR ? -1 : Number(a) - Number(b)))
+    .map((key) => ({
+      key,
+      label: key === UNKNOWN_YEAR ? '?' : `'${key.slice(2)}`,
+      title: key === UNKNOWN_YEAR ? 'Année inconnue' : `Années ${key}`,
+      items: groups[key].sort((a, b) => ((yearOf(a) || 0) - (yearOf(b) || 0))
+        || (a.artist || '').localeCompare(b.artist || '', 'fr', { sensitivity: 'base' })),
+    }));
+}
+
+/** Newest first, one group per month. */
+function groupByMonth(vinyls) {
+  const sorted = [...vinyls].sort((a, b) => String(b.added_at || '').localeCompare(String(a.added_at || '')));
+  const groups = [];
+  sorted.forEach((v) => {
+    const date = v.added_at ? new Date(v.added_at) : null;
+    const title = date && !Number.isNaN(date.getTime())
+      ? date.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })
+      : 'Date inconnue';
+    const last = groups[groups.length - 1];
+    if (last?.title === title) last.items.push(v);
+    else groups.push({ key: title, label: title, title, items: [v] });
+  });
   return groups;
 }
 
-function AlphaIndex({ letters, activeLetter, onSelect }) {
+export const COLLECTION_SORTS = [
+  { value: 'artist', label: 'Artiste' },
+  { value: 'original_year', label: 'Année de l’album original' },
+  { value: 'year', label: 'Année du pressage' },
+  { value: 'recent', label: 'Ajout récent' },
+];
+
+function buildGroups(vinyls, sortMode) {
+  switch (sortMode) {
+    case 'year': return groupByDecade(vinyls, (v) => v.year);
+    case 'original_year': return groupByDecade(vinyls, (v) => v.original_year || v.year);
+    case 'recent': return groupByMonth(vinyls);
+    default: return groupByLetter(vinyls);
+  }
+}
+
+function AlphaIndex({ groups, activeLetter, onSelect }) {
   return (
     <div style={{
       display: 'flex',
@@ -55,7 +109,7 @@ function AlphaIndex({ letters, activeLetter, onSelect }) {
       marginBottom: 16,
       justifyContent: 'center',
     }}>
-      {letters.map((letter) => (
+      {groups.map(({ key: letter, label, title }) => (
         <button
           key={letter}
           onClick={() => onSelect(letter)}
@@ -70,9 +124,9 @@ function AlphaIndex({ letters, activeLetter, onSelect }) {
             cursor: 'pointer',
             minWidth: 28,
           }}
-          aria-label={`Artistes commençant par ${letter}`}
+          aria-label={title || `Artistes commençant par ${letter}`}
         >
-          {letter}
+          {label}
         </button>
       ))}
       {activeLetter && (
@@ -95,8 +149,9 @@ function AlphaIndex({ letters, activeLetter, onSelect }) {
   );
 }
 
-function CollectionGrid({ vinyls, onAlbumClick, emptyMessage, viewMode = 'grid' }) {
+function CollectionGrid({ vinyls, onAlbumClick, emptyMessage, viewMode = 'grid', sortMode = 'artist' }) {
   const [activeLetter, setActiveLetter] = useState(null);
+  useEffect(() => setActiveLetter(null), [sortMode]);
 
   if (!vinyls || vinyls.length === 0) {
     return (
@@ -108,24 +163,22 @@ function CollectionGrid({ vinyls, onAlbumClick, emptyMessage, viewMode = 'grid' 
     );
   }
 
-  const groups = groupByLetter(vinyls);
-  const letters = Object.keys(groups).sort();
-
-  // Filter by active letter
-  const filtered = activeLetter
-    ? (groups[activeLetter] || [])
-    : vinyls;
+  const groups = buildGroups(vinyls, sortMode);
+  // The month list is too long for an index
+  const showIndex = sortMode !== 'recent';
+  const active = groups.find((g) => g.key === activeLetter);
+  const filtered = active ? active.items : vinyls;
 
   if (viewMode === 'list') {
     return (
       <>
-        <AlphaIndex letters={letters} activeLetter={activeLetter} onSelect={setActiveLetter} />
-        {!activeLetter ? (
-          letters.map((letter) => (
-            <div key={letter}>
-              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent)', padding: '8px 0 4px', letterSpacing: 1 }}>{letter}</div>
+        {showIndex && <AlphaIndex groups={groups} activeLetter={activeLetter} onSelect={setActiveLetter} />}
+        {!active ? (
+          groups.map(({ key, title, label, items }) => (
+            <div key={key}>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent)', padding: '8px 0 4px', letterSpacing: 1 }}>{title || label}</div>
               <section className="search-results" style={{ marginBottom: 8 }}>
-                {groups[letter].map((vinyl) => (
+                {items.map((vinyl) => (
                   <ListItem key={vinyl.id} album={vinyl} />
                 ))}
               </section>
@@ -142,13 +195,13 @@ function CollectionGrid({ vinyls, onAlbumClick, emptyMessage, viewMode = 'grid' 
 
   return (
     <>
-      <AlphaIndex letters={letters} activeLetter={activeLetter} onSelect={setActiveLetter} />
-      {!activeLetter ? (
-        letters.map((letter) => (
-          <div key={letter}>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent)', padding: '8px 0 4px', letterSpacing: 1 }}>{letter}</div>
+      {showIndex && <AlphaIndex groups={groups} activeLetter={activeLetter} onSelect={setActiveLetter} />}
+      {!active ? (
+        groups.map(({ key, title, label, items }) => (
+          <div key={key}>
+            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent)', padding: '8px 0 4px', letterSpacing: 1 }}>{title || label}</div>
             <section className="collection-grid" style={{ marginBottom: 16 }}>
-              {groups[letter].map((vinyl) => (
+              {items.map((vinyl) => (
                 <AlbumCard key={vinyl.id} album={vinyl} onClick={onAlbumClick} />
               ))}
             </section>

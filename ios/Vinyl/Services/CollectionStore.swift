@@ -134,6 +134,46 @@ final class CollectionStore {
         return vinyl
     }
 
+    /// Add many vinyls at once (Discogs import). Ones already in the
+    /// collection are skipped, so an import can be run again safely.
+    func importVinyls(_ list: [Vinyl]) -> (imported: Int, skipped: Int) {
+        var added: [Vinyl] = []
+        var skipped = 0
+        for vinyl in list {
+            guard !vinyl.title.isEmpty, !vinyl.artist.isEmpty, duplicate(of: vinyl) == nil,
+                  !added.contains(where: { $0.id == vinyl.id }) else {
+                skipped += 1
+                continue
+            }
+            byID[vinyl.id] = vinyl
+            added.append(vinyl)
+        }
+        guard !added.isEmpty else { return (0, skipped) }
+        let fulfilled = wishes.filter { wish in added.contains { wish.matches($0) } }
+        for wish in fulfilled { wishByID[wish.id] = nil }
+        refreshList()
+        persist()
+        cloud?.enqueueSave(added.map(\.recordID))
+        if !fulfilled.isEmpty { cloud?.enqueueDelete(fulfilled.map(\.recordID)) }
+        return (added.count, skipped)
+    }
+
+    /// Add many albums to the wishlist (Discogs wantlist import).
+    func importWishes(_ releases: [Release]) -> Int {
+        var added: [Wish] = []
+        for release in releases where wish(for: release) == nil && owned(release) == nil {
+            let wish = Wish(release: release)
+            guard wishByID[wish.id] == nil else { continue }
+            wishByID[wish.id] = wish
+            added.append(wish)
+        }
+        guard !added.isEmpty else { return 0 }
+        refreshList()
+        persist()
+        cloud?.enqueueSave(added.map(\.recordID))
+        return added.count
+    }
+
     // MARK: Wishlist
 
     func wish(for release: Release) -> Wish? {

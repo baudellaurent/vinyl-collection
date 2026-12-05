@@ -5,12 +5,12 @@ const JWT_SECRET = process.env.JWT_SECRET || process.env.API_KEY;
 const API_KEY = process.env.API_KEY;
 
 /**
- * The legacy password account (Postgres collection, ?autologin= kiosk link)
- * can be switched off once its collection has been imported into iCloud:
- * LEGACY_LOGIN_ENABLED=false. Its existing sessions then stop working too.
+ * The legacy password account (Postgres collection) is retired: every
+ * account signs in with Apple and keeps its collection in iCloud. It can be
+ * switched back on for a last import with LEGACY_LOGIN_ENABLED=true.
  */
 function legacyEnabled() {
-  return process.env.LEGACY_LOGIN_ENABLED !== 'false';
+  return process.env.LEGACY_LOGIN_ENABLED === 'true';
 }
 
 function auth(req, res, next) {

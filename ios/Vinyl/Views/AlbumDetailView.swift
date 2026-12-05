@@ -10,6 +10,10 @@ struct AlbumDetailView: View {
     @State private var confirmRemove = false
     @State private var errorMessage: String?
     @State private var added = 0
+    @State private var showTracks = false
+    @State private var details: ReleaseDetails?
+    @State private var tracksLoading = false
+    @State private var tracksError: String?
     @FocusState private var notesFocused: Bool
 
     private var owned: Vinyl? {
@@ -25,9 +29,18 @@ struct AlbumDetailView: View {
                     .padding(.top, 12)
 
                 VStack(spacing: 6) {
-                    Text(release.displayTitle)
-                        .font(.title2.bold())
-                        .multilineTextAlignment(.center)
+                    Button(action: toggleTracks) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(release.displayTitle)
+                                .font(.title2.bold())
+                                .multilineTextAlignment(.center)
+                            Image(systemName: showTracks ? "chevron.up.circle.fill" : "music.note.list")
+                                .font(.callout)
+                                .foregroundStyle(.tint)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(showTracks ? "Masquer les titres" : "Afficher les titres")
                     NavigationLink(value: ArtistRoute(name: release.artist)) {
                         HStack(spacing: 4) {
                             Text(release.artist)
@@ -37,6 +50,11 @@ struct AlbumDetailView: View {
                     }
                     .accessibilityHint("Voir la discographie")
                     facts
+                }
+
+                if showTracks {
+                    tracksSection
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
                 actions
@@ -77,9 +95,83 @@ struct AlbumDetailView: View {
         .onChange(of: notesFocused) { _, focused in if !focused { saveNotes() } }
     }
 
+    private var originalYear: Int? {
+        details?.originalYear ?? owned?.originalYear ?? release.originalYear
+    }
+
+    private var tracksSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Titres").font(.headline).padding(.bottom, 8)
+            if tracksLoading {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if let tracksError {
+                Text(tracksError).font(.callout).foregroundStyle(.secondary)
+            } else if let tracks = details?.tracklist, !tracks.isEmpty {
+                ForEach(tracks) { track in
+                    if track.heading {
+                        Text(track.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 10)
+                            .padding(.bottom, 4)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(track.position)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 30, alignment: .leading)
+                            Text(track.title).font(.body)
+                            Spacer(minLength: 8)
+                            Text(track.duration)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 5)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            } else {
+                Text("Discogs ne donne pas la liste des titres de cet album.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func toggleTracks() {
+        withAnimation(.snappy) { showTracks.toggle() }
+        guard showTracks, details == nil, !tracksLoading else { return }
+        let id = owned?.discogsID ?? release.id
+        guard id.allSatisfy(\.isNumber) else {
+            tracksError = "Cet album n’a pas de fiche Discogs."
+            return
+        }
+        tracksLoading = true
+        tracksError = nil
+        Task {
+            defer { tracksLoading = false }
+            do {
+                let found = try await APIClient.shared.details(id: id, type: owned == nil ? release.type : nil, title: release.displayTitle)
+                details = found
+                if var vinyl = owned, vinyl.originalYear == nil {
+                    Enrichment.apply(found, to: &vinyl)
+                    store.update(vinyl)
+                }
+            } catch {
+                tracksError = error.localizedDescription
+            }
+        }
+    }
+
     private var facts: some View {
         HStack(spacing: 12) {
             if let year = release.year { Text(String(year)) }
+            if let originalYear, originalYear != release.year {
+                Text("Original \(String(originalYear))")
+            }
             if let genre = release.genre { Text(genre) }
             if let rating = release.rating, rating > 0 { RatingView(rating: rating, count: release.ratingCount) }
         }

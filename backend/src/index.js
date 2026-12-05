@@ -9,6 +9,7 @@ const discographyRoutes = require('./routes/discography');
 const maintenanceRoutes = require('./routes/maintenance');
 const authRoutes = require('./routes/auth');
 const recommendationsRoutes = require('./routes/recommendations');
+const importRoutes = require('./routes/import');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -59,6 +60,7 @@ app.use('/api/collection', collectionRoutes);
 app.use('/api/search', apiLimiter, searchRoutes);
 app.use('/api/discography', apiLimiter, discographyRoutes);
 app.use('/api/recommendations', apiLimiter, recommendationsRoutes);
+app.use('/api/import', apiLimiter, importRoutes);
 app.use('/api/maintenance', maintenanceRoutes);
 
 // 404 handler

@@ -146,4 +146,29 @@ router.get('/master/:releaseId', async (req, res, next) => {
   }
 });
 
+/**
+ * GET /api/search/details/:id?type=master|release&title=
+ * Tracklist and original release year of an album (Discogs master year).
+ * `title` helps when the client does not know whether the id is a master.
+ */
+router.get('/details/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!/^\d{1,12}$/.test(id)) {
+      return res.status(400).json({ error: 'Invalid id' });
+    }
+    const type = ['master', 'release'].includes(req.query.type) ? req.query.type : undefined;
+    const title = String(req.query.title || '').slice(0, 200);
+    res.json(await discogs.getDetails(id, type, title));
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return res.status(404).json({ error: 'Album introuvable sur Discogs.' });
+    }
+    if (err.response?.status === 429) {
+      return res.status(429).json({ error: 'Discogs est très sollicité, réessaie dans une minute.' });
+    }
+    next(err);
+  }
+});
+
 module.exports = router;

@@ -2,15 +2,23 @@ import SwiftUI
 
 struct CollectionView: View {
     enum Sort: String, CaseIterable, Identifiable {
-        case artist, recent, year
+        case artist, recent, originalYear, year
         var id: String { rawValue }
         var label: String {
             switch self {
             case .artist: return "Artiste"
             case .recent: return "Ajout récent"
-            case .year: return "Année"
+            case .originalYear: return "Année de l’album original"
+            case .year: return "Année du pressage"
             }
         }
+    }
+
+    /// Pages pushed from the toolbar. Value-based like the album pages, so
+    /// links inside them find the album destination (a closure-based link
+    /// there left the wishlist rows greyed out and inert).
+    enum Route: Hashable {
+        case wishlist, stats
     }
 
     enum Layout: String {
@@ -48,10 +56,22 @@ struct CollectionView: View {
             }
             return result
         case .year:
-            let groups = Dictionary(grouping: filtered) { v in v.year.map { "Années \($0 / 10 * 10)" } ?? "Année inconnue" }
-            return groups.keys.sorted { a, b in a == "Année inconnue" ? false : b == "Année inconnue" ? true : a < b }
-                .map { key in (key, groups[key]!.sorted { ($0.year ?? 0, $0.artist) < ($1.year ?? 0, $1.artist) }) }
+            return decades(by: \.year)
+        case .originalYear:
+            return decades(by: \.sortYear)
         }
+    }
+
+    private func decades(by year: KeyPath<Vinyl, Int?>) -> [(title: String, items: [Vinyl])] {
+        let groups = Dictionary(grouping: filtered) { v in v[keyPath: year].map { "Années \($0 / 10 * 10)" } ?? "Année inconnue" }
+        return groups.keys.sorted { a, b in a == "Année inconnue" ? false : b == "Année inconnue" ? true : a < b }
+            .map { key in
+                (key, groups[key]!.sorted { a, b in
+                    let ya = a[keyPath: year] ?? 0, yb = b[keyPath: year] ?? 0
+                    if ya != yb { return ya < yb }
+                    return a.artist.localizedStandardCompare(b.artist) == .orderedAscending
+                })
+            }
     }
 
     var body: some View {
@@ -64,15 +84,11 @@ struct CollectionView: View {
                         Button { showSyncInfo = true } label: { SyncBadge(status: store.syncStatus) }
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        NavigationLink {
-                            WishlistView()
-                        } label: {
+                        NavigationLink(value: Route.wishlist) {
                             Image(systemName: store.wishes.isEmpty ? "heart" : "heart.fill")
                                 .accessibilityLabel("Mes envies")
                         }
-                        NavigationLink {
-                            StatsView()
-                        } label: {
+                        NavigationLink(value: Route.stats) {
                             Image(systemName: "chart.bar.xaxis")
                                 .accessibilityLabel("Statistiques")
                         }
@@ -85,6 +101,12 @@ struct CollectionView: View {
                     Button("OK", role: .cancel) {}
                 }
                 .libraryDestinations()
+                .navigationDestination(for: Route.self) { route in
+                    switch route {
+                    case .wishlist: WishlistView()
+                    case .stats: StatsView()
+                    }
+                }
         }
     }
 
@@ -149,7 +171,7 @@ struct CollectionView: View {
 
     private func indexLabel(_ title: String) -> String {
         switch sort {
-        case .year:
+        case .year, .originalYear:
             if title == "Année inconnue" { return "?" }
             return "'" + String(title.suffix(2))
         default:
@@ -165,7 +187,7 @@ struct CollectionView: View {
                         AlbumCover(url: vinyl.coverURL)
                             .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
                         Text(vinyl.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text([vinyl.artist, vinyl.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
+                        Text([vinyl.artist, (sort == .originalYear ? vinyl.sortYear : vinyl.year).map(String.init)].compactMap { $0 }.joined(separator: " · "))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

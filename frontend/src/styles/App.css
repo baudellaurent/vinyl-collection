@@ -547,6 +547,100 @@ img {
   gap: 12px;
 }
 
+.album-title-button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: center;
+}
+
+.album-title-button:hover .album-title-hint,
+.album-title-button:focus-visible .album-title-hint {
+  opacity: 1;
+}
+
+.album-title-hint {
+  color: var(--accent);
+  font-size: 0.9rem;
+  opacity: 0.75;
+  vertical-align: middle;
+}
+
+.tracklist {
+  background: var(--bg-card);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 24px;
+}
+
+.tracklist-title {
+  font-size: 1rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.tracklist-items {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.tracklist-track {
+  display: flex;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+.tracklist-track:last-child {
+  border-bottom: none;
+}
+
+.tracklist-pos,
+.tracklist-duration {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.tracklist-pos {
+  min-width: 2.2em;
+}
+
+.tracklist-name {
+  flex: 1;
+}
+
+.tracklist-heading {
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 12px 0 4px;
+}
+
+.tracklist-empty {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.collection-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.collection-toolbar select {
+  flex: 1;
+  max-width: 260px;
+}
+
 /* ===== Discography ===== */
 .discography-list {
   display: flex;

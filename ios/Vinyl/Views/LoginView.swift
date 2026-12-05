@@ -5,8 +5,7 @@ struct LoginView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(\.colorScheme) private var colorScheme
     @State private var spin = false
-    @State private var showServer = false
-    @State private var serverConfigured = AppConfig.apiBaseURL != nil
+    private let serverConfigured = AppConfig.apiBaseURL != nil
 
     var body: some View {
         ScrollView {
@@ -67,18 +66,14 @@ struct LoginView: View {
                 }
 
                 if !serverConfigured {
-                    Button("Configurer l’adresse du serveur") { showServer = true }
+                    Text("Cette version de l’app n’est pas reliée au service Vinyl.")
                         .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
             }
             .padding(24)
             .frame(maxWidth: 480)
             .frame(maxWidth: .infinity)
-        }
-        .sheet(isPresented: $showServer, onDismiss: {
-            serverConfigured = AppConfig.apiBaseURL != nil
-        }) {
-            NavigationStack { ServerSettingsView() }
         }
     }
 }

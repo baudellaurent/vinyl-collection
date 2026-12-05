@@ -8,7 +8,7 @@ enum APIError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notConfigured: return "L’adresse du serveur n’est pas configurée (Réglages → Serveur)."
+        case .notConfigured: return "Le service Vinyl n’est pas configuré dans cette version de l’app."
         case .unauthorized: return "Ta session a expiré. Reconnecte-toi."
         case .server(_, let message): return message
         case .offline: return "Pas de connexion internet."
@@ -64,6 +64,16 @@ final class APIClient {
     func masterID(releaseID: String) async throws -> String? {
         let result: MasterLookup = try await send("search/master/\(Self.segment(releaseID))")
         return result.masterID
+    }
+
+    /// Tracklist and original year. `type` and `title` help tell a master from a release.
+    func details(id: String, type: String?, title: String) async throws -> ReleaseDetails {
+        try await send("search/details/\(Self.segment(id))", query: ["type": type ?? "", "title": title])
+    }
+
+    /// One page (100 items) of a public Discogs collection ("collection") or wantlist ("wants").
+    func discogsList(username: String, list: String, page: Int) async throws -> DiscogsListPage {
+        try await send("import/discogs/\(Self.segment(username))", query: ["list": list, "page": String(page)])
     }
 
     func recommendations(for vinyls: [Vinyl]) async throws -> Recommendations {

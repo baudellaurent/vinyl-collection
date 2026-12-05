@@ -4,10 +4,13 @@ import Foundation
 /// recommendations). Discogs is loose with types, so decoding is lenient.
 struct Release: Identifiable, Decodable, Hashable {
     let id: String
+    /// "master" or "release" when the server knows it (Discogs ids of the two overlap).
+    var type: String?
     var masterID: String?
     var title: String
     var artist: String
     var year: Int?
+    var originalYear: Int?
     var genre: String?
     var coverURL: URL?
     var rating: Double?
@@ -18,8 +21,9 @@ struct Release: Identifiable, Decodable, Hashable {
     var formats: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, artist, year, genre, rating, want, rank, reason, formats
+        case id, type, title, artist, year, genre, rating, want, rank, reason, formats
         case masterID = "master_id"
+        case originalYear = "original_year"
         case coverURL = "cover_url"
         case ratingCount = "rating_count"
     }
@@ -27,6 +31,8 @@ struct Release: Identifiable, Decodable, Hashable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.flexibleString(.id) ?? UUID().uuidString
+        type = c.flexibleString(.type)
+        originalYear = c.flexibleInt(.originalYear).flatMap { $0 > 0 ? $0 : nil }
         masterID = c.flexibleString(.masterID)
         title = c.flexibleString(.title) ?? ""
         artist = c.flexibleString(.artist) ?? ""
@@ -47,6 +53,7 @@ struct Release: Identifiable, Decodable, Hashable {
         title = vinyl.title
         artist = vinyl.artist
         year = vinyl.year
+        originalYear = vinyl.originalYear
         genre = vinyl.genre
         coverURL = vinyl.coverURL
         rating = vinyl.discogsRating
@@ -66,6 +73,7 @@ struct Release: Identifiable, Decodable, Hashable {
             title: displayTitle,
             artist: artist,
             year: year,
+            originalYear: originalYear,
             genre: genre,
             coverURL: coverURL,
             barcode: barcode,
@@ -75,6 +83,90 @@ struct Release: Identifiable, Decodable, Hashable {
             discogsRatingCount: ratingCount,
             addedAt: Date()
         )
+    }
+}
+
+/// Tracklist and original year of an album (GET search/details/:id).
+struct ReleaseDetails: Decodable {
+    struct Track: Decodable, Hashable, Identifiable {
+        var position: String
+        var title: String
+        var duration: String
+        var heading: Bool
+        var id: String { position + "|" + title }
+    }
+
+    var id: String
+    var type: String?
+    var masterID: String?
+    var year: Int?
+    var originalYear: Int?
+    var genre: String?
+    var coverURL: URL?
+    var tracklist: [Track]
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, year, genre, tracklist
+        case masterID = "master_id"
+        case originalYear = "original_year"
+        case coverURL = "cover_url"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.flexibleString(.id) ?? ""
+        type = c.flexibleString(.type)
+        masterID = c.flexibleString(.masterID)
+        year = c.flexibleInt(.year).flatMap { $0 > 0 ? $0 : nil }
+        originalYear = c.flexibleInt(.originalYear).flatMap { $0 > 0 ? $0 : nil }
+        genre = c.flexibleString(.genre)
+        coverURL = c.flexibleString(.coverURL).flatMap(URL.init(string:))
+        tracklist = (try? c.decodeIfPresent([Track].self, forKey: .tracklist)) ?? []
+    }
+}
+
+/// One page of a Discogs user's collection or wantlist (GET import/discogs/:username).
+struct DiscogsListPage: Decodable {
+    struct Item: Decodable {
+        var release: Release
+        var isVinyl: Bool
+        var addedAt: Date?
+        var notes: String?
+
+        enum CodingKeys: String, CodingKey {
+            case vinyl, notes
+            case addedAt = "added_at"
+        }
+
+        init(from decoder: Decoder) throws {
+            release = try Release(from: decoder)
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            isVinyl = (try? c.decodeIfPresent(Bool.self, forKey: .vinyl)) ?? true
+            notes = c.flexibleString(.notes)
+            addedAt = c.flexibleString(.addedAt).flatMap(DiscogsDate.parse)
+        }
+    }
+
+    var items: [Item]
+    var page: Int
+    var pages: Int
+    var total: Int
+}
+
+/// Dates as Discogs writes them: ISO 8601 with offset ("2020-01-01T10:00:00-08:00")
+/// or, in the CSV export, "2020-01-01 10:00:00".
+enum DiscogsDate {
+    static func parse(_ raw: String) -> Date? {
+        let iso = ISO8601DateFormatter()
+        if let date = iso.date(from: raw) { return date }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        for format in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd"] {
+            f.dateFormat = format
+            if let date = f.date(from: raw) { return date }
+        }
+        return nil
     }
 }
 

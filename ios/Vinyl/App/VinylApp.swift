@@ -3,6 +3,7 @@ import WidgetKit
 
 @main
 struct VinylApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var auth = AuthManager()
     @State private var store = CollectionStore()
 
@@ -19,6 +20,7 @@ struct RootView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(CollectionStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
+    @State private var shared = SharedCollections.shared
 
     var body: some View {
         Group {
@@ -29,10 +31,19 @@ struct RootView: View {
                         store.activate(scope: mode)
                         WidgetBridge.publish(store.vinyls)
                         await auth.verifyAppleCredential()
+                        await Enrichment.run(store: store)
                     }
             } else {
                 LoginView()
             }
+        }
+        .alert(
+            "Collection partagée",
+            isPresented: Binding(get: { shared.justAccepted != nil }, set: { if !$0 { shared.justAccepted = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("\(shared.justAccepted ?? "") partage sa collection avec toi. Retrouve-la dans Réglages → Collections partagées avec moi.")
         }
         .onChange(of: scenePhase) { _, phase in
             // Back in the app: pick up what changed elsewhere (website, iPad…)
