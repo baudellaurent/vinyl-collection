@@ -109,6 +109,22 @@ export async function getAlbumDetails(id, { type, title } = {}) {
   return data;
 }
 
+/** Lowest Discogs marketplace price, in euros. Same id rules as getAlbumDetails. */
+export async function getAlbumPrice(id, { type, title } = {}) {
+  const { data } = await api.get(`/search/price/${encodeURIComponent(id)}`, {
+    params: { type: type || undefined, title: title || undefined },
+  });
+  return data;
+}
+
+/** "À partir de 24,50 € · 312 en vente", or null when nothing is for sale. */
+export function priceSummary(price) {
+  if (!price || typeof price.lowest_price !== 'number' || !price.num_for_sale) return null;
+  const amount = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: price.currency || 'EUR' })
+    .format(price.lowest_price);
+  return `À partir de ${amount} · ${price.num_for_sale} en vente`;
+}
+
 /** What a vinyl lacks that Discogs' details provide (original year first). */
 function detailsPatch(vinyl, details) {
   const patch = { original_year: details.original_year || vinyl.year || details.year || null };

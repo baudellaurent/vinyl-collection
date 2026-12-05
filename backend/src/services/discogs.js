@@ -427,6 +427,59 @@ async function getDetails(id, type, titleHint = '') {
   };
 }
 
+// ── Marketplace price ───────────────────────────────────────────────────────
+
+const PRICE_TTL_MS = 6 * 60 * 60 * 1000;
+const priceCache = new Map();
+
+/**
+ * Lowest price of an album on the Discogs marketplace, in euros.
+ *
+ * A release (a precise pressing) gives the price of that pressing. A master
+ * (an album with all its pressings, as added from the discography) gives
+ * the price of its main release, and links to every copy for sale.
+ *
+ * @param {string} id
+ * @param {'master'|'release'|undefined} type
+ * @param {string} [titleHint] see getDetails
+ */
+async function getPrice(id, type, titleHint = '') {
+  const album = await getDetails(id, type, titleHint);
+  let releaseId = album.type === 'release' ? album.id : null;
+  if (!releaseId) {
+    const master = await fetchMaster(album.id);
+    releaseId = master.main_release ? String(master.main_release) : null;
+  }
+  const masterId = album.master_id || (album.type === 'master' ? album.id : null);
+  const result = {
+    release_id: releaseId,
+    scope: album.type === 'release' ? 'release' : 'main_release',
+    lowest_price: null,
+    currency: 'EUR',
+    num_for_sale: 0,
+    url: album.type === 'master' && masterId
+      ? `https://www.discogs.com/sell/list?master_id=${masterId}`
+      : `https://www.discogs.com/sell/release/${releaseId}`,
+  };
+  if (!releaseId) return result;
+
+  const hit = priceCache.get(releaseId);
+  if (hit && Date.now() - hit.at < PRICE_TTL_MS) return { ...result, ...hit.value };
+
+  const { data } = await client.get(`/marketplace/stats/${releaseId}`, {
+    params: { curr_abbr: 'EUR', token: TOKEN },
+  });
+  const value = {
+    lowest_price: typeof data.lowest_price?.value === 'number' ? data.lowest_price.value : null,
+    currency: data.lowest_price?.currency || 'EUR',
+    num_for_sale: data.num_for_sale || 0,
+    blocked: Boolean(data.blocked_from_sale),
+  };
+  if (priceCache.size >= DETAILS_MAX) priceCache.delete(priceCache.keys().next().value);
+  priceCache.set(releaseId, { at: Date.now(), value });
+  return { ...result, ...value };
+}
+
 // ── A user's Discogs collection and wantlist (import) ───────────────────────
 
 function importItem(entry) {
@@ -496,6 +549,7 @@ async function getUserList(username, list = 'collection', page = 1) {
 
 module.exports = {
   getDetails,
+  getPrice,
   getUserList,
   cleanArtistName,
   searchByBarcode,

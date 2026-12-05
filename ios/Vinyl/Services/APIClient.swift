@@ -71,6 +71,11 @@ final class APIClient {
         try await send("search/details/\(Self.segment(id))", query: ["type": type ?? "", "title": title])
     }
 
+    /// Lowest price on the Discogs marketplace, in euros. Same id rules as `details`.
+    func price(id: String, type: String?, title: String) async throws -> DiscogsPrice {
+        try await send("search/price/\(Self.segment(id))", query: ["type": type ?? "", "title": title])
+    }
+
     /// One page (100 items) of a public Discogs collection ("collection") or wantlist ("wants").
     func discogsList(username: String, list: String, page: Int) async throws -> DiscogsListPage {
         try await send("import/discogs/\(Self.segment(username))", query: ["list": list, "page": String(page)])
