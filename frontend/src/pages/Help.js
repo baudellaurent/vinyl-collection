@@ -77,6 +77,7 @@ Section "Nouvelles découvertes" :
 • Pays d'édition par défaut pour les recherches (US par défaut)
 • Tri des résultats : Popularité / Date / Pertinence
 • Importer depuis Discogs : profil public ou fichier CSV exporté par Discogs
+• Collections partagées avec moi : les collections et les envies de tes proches (partagées depuis l'app iPhone), en lecture seule
 • Bouton de déconnexion`,
   },
   {

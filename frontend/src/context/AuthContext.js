@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState } from 'react';
 import { clearCloudSession } from '../services/cloudkit';
 import { resetCloudStore } from '../services/cloudStore';
+import { resetSharedCollections } from '../services/sharedCollections';
 
 const AUTH_KEY = 'vinyl_auth';
 const AuthContext = createContext(null);
@@ -42,6 +43,7 @@ export function AuthProvider({ children }) {
     // iCloud accounts: forget the iCloud session and the local copy of the collection
     clearCloudSession();
     resetCloudStore();
+    resetSharedCollections();
     setAuth(null);
   };
 
